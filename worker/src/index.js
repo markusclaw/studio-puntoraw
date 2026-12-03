@@ -10,7 +10,9 @@ export class RawStudioRoom extends DurableObject {
     this.guests={}; this.seats={};
     this._saved={}; // JSON of last-written value per key, for change detection in persist()
     this.secrets={roomPassword:'',viewerToken:''};
+    this.captions=[]; this.captionsDirty=false;   // live transcript lines; persisted from alarm(), not per message
     ctx.blockConcurrencyWhile(async()=>{
+      this.captions=await ctx.storage.get('captions-v1') || [];
       this.program=await ctx.storage.get('program-v2') || initialProgram();
       if(!this.program.episode) this.program.episode={season:'',number:'',title:''};   // audit/feature: episode metadata added later; backfill for rooms persisted before it existed
       // 3.1: the room's media secrets. Generate once and write them DURABLY here (before the
@@ -147,6 +149,7 @@ export class RawStudioRoom extends DurableObject {
       : role==='guest' ? {roomPassword:this.secrets.roomPassword}
       : (a.viewerAuthed ? {roomPassword:this.secrets.roomPassword} : {});
     this.send(ws,{type:'joined',member:{...a,token:undefined},protocol:3,...grant}); this.broadcast();
+    if(role!=='viewer') this.send(ws,{type:'captions',entries:this.captions.slice(-400)});   // live transcript backlog so a refreshed console keeps the show's text
   }
   async webSocketMessage(ws,raw) {
     if(typeof raw!=='string' || raw.length>100000) return;
@@ -164,6 +167,17 @@ export class RawStudioRoom extends DurableObject {
     }
     const owns=a.role==='crew' && a.ready && this.badge.hostId===a.id && this.badge.term===m.term && this.badge.expiresAt>Date.now();
     if(m.type==='leave') { ws.serializeAttachment({...a,closed:true}); if(this.badge.hostId===a.id) this.badge={hostId:null,term:this.badge.term+1,expiresAt:0}; if(a.role==='guest'){ delete this.guests[a.id]; delete this.program.mix[String(a.slot)]; } if(a.seat) delete this.seats[a.seat]; await this.reconcile(); await this.persist(); this.broadcast(); try{ws.close(1000,'Left');}catch{} return; }
+    if(m.type==='caption') {
+      // Live transcript: any crew member or admitted guest may add a line of what THEY said (their own
+      // console transcribes their own mic). Not badge-gated. Tagged server-side with their seat name so
+      // a line can never claim to be someone else. Broadcast as a light event (not a full state).
+      if(!(a.role==='crew' || (a.role==='guest' && this.guests[a.id]?.admitted))) return;
+      const text=String(m.text||'').replace(/\s+/g,' ').trim().slice(0,600); if(!text) return;
+      const entry={t:Date.now(),name:a.name,seat:a.seat||'',slot:a.slot,text,session:this.program.session.startedAt||0};
+      this.captions.push(entry); if(this.captions.length>4000) this.captions.splice(0,this.captions.length-4000); this.captionsDirty=true;
+      for(const w of this.ctx.getWebSockets()){ const b=w.deserializeAttachment(); if(b?.closed||b?.pending||b?.role==='viewer')continue; this.send(w,{type:'caption',entry}); }
+      return;
+    }
     if(m.type==='ready') { a.ready=true; ws.serializeAttachment(a); }
     else if(m.type==='claim') {
       if(a.role!=='crew'||!a.ready) return this.error(ws,'forbidden','Only a host in the studio can take control.');
@@ -218,6 +232,7 @@ export class RawStudioRoom extends DurableObject {
       const present=new Set(this.members().map(a=>a.id));
       for(const [id,g] of Object.entries(this.guests)) { if(present.has(id)) g.seenAt=Date.now(); else if(Date.now()-g.seenAt>60000){ delete this.guests[id]; delete this.program.mix[String(g.slot)]; changed=true; } }
       await this.persist(); if(changed) this.broadcast();   // audit 2.8: a steady-state alarm cycle no longer broadcasts to every socket
+      if(this.captionsDirty){ this.captionsDirty=false; try{ await this.ctx.storage.put('captions-v1',this.captions); }catch(e){ this.captionsDirty=true; } }   // transcript: one write per 10 s at most
     } catch(e){ console.warn('alarm error',e); }
     // Reschedule while ANY socket is still open — including not-yet-joined pending sockets, so
     // their join-timeout still fires. Runs even if the body threw, so a transient error can't

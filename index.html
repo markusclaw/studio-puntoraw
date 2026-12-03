@@ -113,10 +113,11 @@
 									<option value="en-US">en-US</option>
 								</select>
 								<button type="button" id="transcript-toggle" class="button button--secondary button--compact">Start</button>
+								<button type="button" id="transcript-download" class="button button--secondary button--compact" title="Download the shared transcript as text">↓ .txt</button>
 							</div>
 						</div>
 						<div id="transcript-log" class="transcript-log" role="log" aria-live="polite">
-							<div class="transcript-empty">Press Start to begin live transcription</div>
+							<div class="transcript-empty">Starts automatically with the session. Everyone's lines appear here, tagged by name.</div>
 						</div>
 					</div>
 				</aside>
@@ -429,40 +430,65 @@
 		})();
 		</script>
 
-		<!-- ── Live Transcript (Web Speech API) ── -->
+		<!-- ── Live Transcript (Web Speech API, shared through the room) ──
+		     2026-12-02 rework. Each console transcribes ITS OWN operator (Web Speech only hears the local
+		     default mic), sends every final line to the worker, which tags it with the seat name and
+		     broadcasts it. So every console shows ONE combined transcript. It auto-starts when the
+		     controller starts the session and auto-stops at End session; lines persist in the room
+		     (refresh-safe) and can be downloaded. Manual Start/Stop still works outside a session. -->
 		<script>
 		(function(){
 			const btn = document.getElementById('transcript-toggle');
 			const log = document.getElementById('transcript-log');
 			const lang = document.getElementById('transcript-lang');
+			const dl = document.getElementById('transcript-download');
 			if (!btn || !log || !lang) return;
 
 			let recognition = null;
 			let running = false;
+			let autoStarted = false;          // started by the session, so End session stops it
+			let manualStop = false;           // operator pressed Stop during a live session: don't auto-restart
+			const entries = [];               // shared lines received from the room (all speakers)
+			let liveSession = false;
+
+			function ts(t){ return new Date(t).toLocaleTimeString('en-US', {hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit'}); }
+			function addLine(entry){
+				const empty = log.querySelector('.transcript-empty'); if (empty) empty.remove();
+				entries.push(entry);
+				const line = document.createElement('div');
+				line.className = 'transcript-line';
+				const who = document.createElement('span'); who.className = 'transcript-who'; who.dataset.seat = entry.seat || 'guest'; who.textContent = (entry.name || 'Guest') + ':';
+				const when = document.createElement('span'); when.className = 'transcript-ts'; when.textContent = ts(entry.t);
+				line.append(when, ' ', who, ' ', document.createTextNode(entry.text));
+				const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+				log.appendChild(line);
+				while (log.childElementCount > 300) log.removeChild(log.firstElementChild);   // DOM cap (freeze fix); `entries` keeps everything for download
+				if (nearBottom) log.scrollTop = log.scrollHeight;
+			}
+			// Lines arrive from the room (ours included — the worker echoes them tagged with our seat name).
+			window.addEventListener('raw-room-caption', e => { if (e.detail && e.detail.text) addLine(e.detail); });
+			window.addEventListener('raw-room-captions', e => {
+				const list = (e.detail || []);
+				if (!list.length || entries.length) return;   // backlog only fills an empty panel (first join / refresh)
+				list.forEach(addLine);
+			});
+			function publish(text){
+				const sent = !!(window.RawHost && window.RawHost.send && window.RawHost.send({ type: 'caption', text }));
+				if (!sent) { const me = (window.RawHost && window.RawHost.state && window.RawHost.state().name) || 'You'; addLine({ t: Date.now(), name: me, seat: 'local', text }); }   // offline: show it locally at least
+			}
 
 			function start() {
 				const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-				if (!SR) { log.innerHTML = '<div class="transcript-empty">Speech API not supported</div>'; return; }
+				if (!SR) { log.innerHTML = '<div class="transcript-empty">Speech API not supported in this browser (use Chrome)</div>'; return; }
+				if (running) return;
 				recognition = new SR();
 				recognition.continuous = true;
 				recognition.interimResults = true;
 				recognition.lang = lang.value;
 				recognition.onresult = function(e) {
-					const empty = log.querySelector('.transcript-empty');
-					if (empty) empty.remove();
 					for (let i = e.resultIndex; i < e.results.length; i++) {
-						const t = e.results[i][0].transcript;
-						if (e.results[i].isFinal) {
-							const line = document.createElement('div');
-							line.className = 'transcript-line';
-							const ts = new Date().toLocaleTimeString('en-US', {hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit'});
-							line.innerHTML = '<span class="transcript-ts">' + ts + '</span> ' + t;
-							const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-							log.appendChild(line);
-							// Cap the log so a long show can't grow it without bound (freeze fix).
-							while (log.childElementCount > 200) log.removeChild(log.firstElementChild);
-							if (nearBottom) log.scrollTop = log.scrollHeight;
-						}
+						const t = (e.results[i][0].transcript || '').trim();
+						if (e.results[i].isFinal && t) publish(t);
 					}
 				};
 				recognition.onend = function() {
@@ -476,21 +502,43 @@
 						log.appendChild(line);
 					}
 				};
-				recognition.start();
+				try { recognition.start(); } catch (err) { return; }
 				running = true;
 				btn.textContent = 'Stop';
 				btn.classList.add('button--danger-soft');
 			}
 
 			function stop() {
-				running = false;
-				if (recognition) recognition.stop();
+				running = false; autoStarted = false;
+				if (recognition) { try { recognition.stop(); } catch (err) {} }
 				btn.textContent = 'Start';
 				btn.classList.remove('button--danger-soft');
 			}
 
 			btn.addEventListener('click', function() {
-				running ? stop() : start();
+				if (running) { manualStop = liveSession; stop(); } else { manualStop = false; start(); }
+			});
+			lang.addEventListener('change', function(){ if (running) { stop(); start(); } });
+
+			// Auto start/stop with the session (controller's Start session / End session).
+			window.addEventListener('raw-room-state', e => {
+				const live = !!(e.detail && e.detail.program && e.detail.program.session && e.detail.program.session.live);
+				if (live && !liveSession) { manualStop = false; }           // a NEW session clears a previous manual stop
+				liveSession = live;
+				if (live && !running && !manualStop) { start(); autoStarted = true; }
+				if (!live && running && autoStarted) stop();
+			});
+
+			if (dl) dl.addEventListener('click', function(){
+				if (!entries.length) return;
+				const st = (window.RawHost && window.RawHost.snapshot && window.RawHost.snapshot()) || null;
+				const ep = (st && st.program && st.program.episode) || {};
+				const head = ['.RAW Sessions — transcript', [ep.season && ('S' + ep.season), ep.number && ('E' + ep.number), ep.title].filter(Boolean).join(' · '), new Date().toString(), ''].join('\n');
+				const body = entries.map(x => ts(x.t) + '  ' + (x.name || 'Guest') + ':  ' + x.text).join('\n');
+				const blob = new Blob([head + body + '\n'], { type: 'text/plain;charset=utf-8' });
+				const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+				a.download = ('RAW transcript ' + [ep.season && ('S' + ep.season), ep.number && ('E' + ep.number)].filter(Boolean).join('') + ' ' + new Date().toISOString().slice(0,10) + '.txt').replace(/\s+/g,' ');
+				document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 			});
 		})();
 		</script>

@@ -1625,6 +1625,11 @@ button {
 	color: var(--text);
 }
 
+.transcript-who { color: var(--accent, #C6763B); font-weight: 600; margin-right: 2px; }
+.transcript-who[data-seat="rj"] { color: #d9524b; }
+.transcript-who[data-seat="greg"] { color: #C6763B; }
+.transcript-who[data-seat="rafa"] { color: #6f9c5a; }
+.transcript-who[data-seat="local"] { color: var(--muted, #8f877b); }
 .transcript-line--error {
 	color: var(--warning);
 }

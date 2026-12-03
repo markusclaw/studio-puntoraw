@@ -171,6 +171,8 @@ function connectSocket() {
   client.addEventListener('offline',()=>{runtime.connected=false;render();});   // audit 1.2: keep the camera publisher alive across a control-channel blip; it is torn down only on fatal/replaced or an explicit Leave
   client.addEventListener('fatal',e=>{runtime.connected=false;runtime.name=null;window.rawHostCam?.stop(false);render();window.__rawAutoEntering=false;try{window.rawToast?window.rawToast(e.detail):console.warn('[raw] session ended:',e.detail);}catch(_){}});   // audit 4.6: alert() froze every timer mid-show — use the non-blocking toast
   client.addEventListener('error',e=>{window.dispatchEvent(new CustomEvent('raw-room-error',{detail:e.detail}));});
+  client.addEventListener('caption',e=>{window.dispatchEvent(new CustomEvent('raw-room-caption',{detail:e.detail}));});
+  client.addEventListener('captions',e=>{window.dispatchEvent(new CustomEvent('raw-room-captions',{detail:e.detail}));});
   client.connect();
 }
 function closeSocket(sendLeave=false){ runtime.client?.close(sendLeave);runtime.client=null;runtime.connected=false; }   // audit 1.3: only an explicit Leave sends `leave`; a refresh/tab-close closes silently so the seat + badge survive
