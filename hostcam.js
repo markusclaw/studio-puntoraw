@@ -10,11 +10,13 @@
   // State is tracked optimistically (the command is reliably honoured on your own iframe, and VDO's
   // state-report event names are undocumented) and broadcast so the desk/cards/toolbar stay in sync.
   let micMuted=false,camOff=false,monMuted=sessionStorage.getItem('raw.host.monmute')==='1';
+  let monLevel=Math.max(0,Math.min(100,parseInt(sessionStorage.getItem('raw.host.monlevel')||'100',10)||0));   // desk v3: headphone level for the hosts' conversation (VDO iframe `volume`, 0–100)
   function post(msg){try{frame&&frame.contentWindow&&frame.contentWindow.postMessage(msg,'https://vdo.ninja');}catch(e){}}
-  function emitState(){window.RawHostCam={state,micMuted,camOff,monMuted};try{window.dispatchEvent(new CustomEvent('raw-hostcam-state',{detail:{state,publishing:!!frame,micMuted,camOff,monMuted}}));}catch(e){}sync();}   // UX #2: `state` (off|connecting|live) is the single truth for YOUR feed; the desk strip listens to this event
+  function emitState(){window.RawHostCam={state,micMuted,camOff,monMuted,monLevel};try{window.dispatchEvent(new CustomEvent('raw-hostcam-state',{detail:{state,publishing:!!frame,micMuted,camOff,monMuted,monLevel}}));}catch(e){}sync();}   // UX #2: `state` (off|connecting|live) is the single truth for YOUR feed; the desk strip listens to this event
   function setMic(on){if(!frame)return;post({mic:!!on});micMuted=!on;emitState();}
   function setCamera(on){if(!frame)return;post({camera:!!on});camOff=!on;emitState();}
   function setMonitor(muted){monMuted=!!muted;try{sessionStorage.setItem('raw.host.monmute',monMuted?'1':'0');}catch(e){}if(frame)post({mute:monMuted});emitState();}
+  function setMonitorLevel(v){monLevel=Math.max(0,Math.min(100,Math.round(+v||0)));try{sessionStorage.setItem('raw.host.monlevel',String(monLevel));}catch(e){}if(frame)post({volume:monLevel});emitState();}   // VDO: volume is a percentage
   function toast(msg){try{window.rawToast&&window.rawToast(msg);}catch(e){}}
   function stop(explicit=true){if(frame){frame.remove();frame=null;}state='off';micMuted=false;camOff=false;if(explicit){wanted=false;sessionStorage.setItem('raw.host.autopub','0');}emitState();}
   // explicit=true means the operator clicked; only then do we toast why a start bailed, so the
@@ -63,7 +65,7 @@
     if(e.origin!=='https://vdo.ninja'||!frame||e.source!==frame.contentWindow)return;
     // N6 (reverted 2026-12-02 after a live test sat on "Connecting…" with 1/3 CAMS up): the publisher
     // iframe does not reliably emit video-created/started, so the join events stay the signal.
-    if(['joined-room','video-created','view-connection','loaded','started'].includes(e.data?.action)){ if(state==='connecting'){state='live';micMuted=false;camOff=false;if(monMuted)post({mute:true});emitState();} }   // fable §1: re-apply the operator's monitor-mute preference to the fresh iframe
+    if(['joined-room','video-created','view-connection','loaded','started'].includes(e.data?.action)){ if(state==='connecting'){state='live';micMuted=false;camOff=false;if(monMuted)post({mute:true});if(monLevel!==100)post({volume:monLevel});emitState();} }   // fable §1: re-apply the operator's monitor-mute preference to the fresh iframe
   });
   function ready(){
     btn=document.createElement('button');btn.type='button';btn.className='raw-bcast-btn raw-hostcam-btn';
@@ -104,7 +106,7 @@
   window.addEventListener('pagehide',()=>stop(false));
   window.rawHostCam={start,stop,toggle:()=>frame?stop():start(true),isPublishing:()=>!!frame,
     // fable §1/§3: self mic/camera + monitor, driven from the desk, the toolbar and the own card.
-    setMic,setCamera,setMonitor,
-    micMuted:()=>micMuted,camOff:()=>camOff,monitorMuted:()=>monMuted,
+    setMic,setCamera,setMonitor,setMonitorLevel,
+    micMuted:()=>micMuted,camOff:()=>camOff,monitorMuted:()=>monMuted,monitorLevel:()=>monLevel,
     streamID:()=>member?.streamID||null};
 })();

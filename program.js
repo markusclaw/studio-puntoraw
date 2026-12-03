@@ -6,7 +6,7 @@
  // without it we join but receive no streamIDs and no key, so only the branded standby screen renders.
  const client=new RawRoomClient(room,{id:crypto.randomUUID(),token:crypto.randomUUID(),viewer:true,vtoken:p.get('vtoken')||''});
  const container=document.getElementById('program'),standby=document.getElementById('standby'),message=document.getElementById('standby-message');
- const tiles=new Map();let snapshot=null,offline=true,solo=null,interrupted=false,fatalMsg='',offlineTimer=null,sbAudio=null;
+ const tiles=new Map();let snapshot=null,offline=true,solo=null,interrupted=false,fatalMsg='',offlineTimer=null;
  // Watchdog thresholds. A viewer that never produces a first frame, or whose decoded-frame
  // counter stalls, is silently reconnected by rebuilding its iframe — VDO keeps the same
  // streamID across publisher blips, so nothing else would ever recover a frozen tile.
@@ -32,51 +32,11 @@
    tile.frame.contentWindow?.postMessage({volume:Math.round(gain*100)},'https://vdo.ninja');
    tile.frame.contentWindow?.postMessage({mute:muted},'https://vdo.ninja');
  }
- // Standby test tone (~1kHz, the SMPTE-bars tone). LIVE-RUN #1 (fable §2) reworked this:
- //  - NEVER in a monitor. A tone in every host's headphones is the wrong signal (the ON STANDBY
- //    ribbon is the signal), and at −80 dB "off" it could enter the Revelator loopback and keep
- //    ringing — "it stayed ringing until we all refreshed." So the console monitor has no tone at all.
- //  - On the OBS output it is OPT-IN via &tone=1, default off (a continuous 1 kHz on the stream is a
- //    choice, not a default).
- //  - When it does play, it STOPS FOR REAL on release: ramp to zero, stop the oscillator, close the
- //    context, and rebuild a fresh one on the next standby. No oscillator is ever left running.
- const TONE_ENABLED = !monitor && p.get('tone')==='1';
- const TONE_LEVEL = 0.03;
- function ensureTone(){
-   if(sbAudio)return sbAudio;
-   try{const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC(),osc=ctx.createOscillator(),g=ctx.createGain();
-     osc.type='sine';osc.frequency.value=1000;g.gain.value=0.0001;osc.connect(g);g.connect(ctx.destination);osc.start();
-     sbAudio={ctx,osc,g};}catch(e){sbAudio=null;}
-   return sbAudio;
- }
- function stopTone(){
-   const a=sbAudio; sbAudio=null; if(!a)return;   // null immediately so the next standby rebuilds fresh
-   try{const t=a.ctx.currentTime;
-     a.g.gain.cancelScheduledValues(t);
-     a.g.gain.setValueAtTime(Math.max(a.g.gain.value,0.0001),t);
-     a.g.gain.exponentialRampToValueAtTime(0.0001,t+0.25);
-     a.g.gain.setValueAtTime(0,t+0.26);   // exponential can't reach 0 — land it flat at zero
-     try{a.osc.stop(t+0.3);}catch(e){}
-     setTimeout(()=>{try{a.ctx.close();}catch(e){}},400);   // release the context entirely, not leave it suspended at −80 dB
-   }catch(e){}
- }
- function standbyTone(on){
-   if(!TONE_ENABLED){ if(sbAudio)stopTone(); return; }   // monitor / not-opted-in: guarantee silence
-   if(!on){ stopTone(); return; }
-   const a=ensureTone(); if(!a)return;
-   try{
-     if(a.ctx.state==='suspended')a.ctx.resume().catch(()=>{});
-     const t=a.ctx.currentTime;
-     a.g.gain.cancelScheduledValues(t);
-     a.g.gain.setValueAtTime(Math.max(a.g.gain.value,0.0001),t);
-     a.g.gain.exponentialRampToValueAtTime(TONE_LEVEL,t+0.4);
-   }catch(e){}
- }
- // A suspended context (autoplay-blocked tab) resumes on the first interaction, so a standby
- // that was already live starts sounding as soon as the operator touches the page.
- ['pointerdown','keydown','touchstart'].forEach(ev=>window.addEventListener(ev,()=>{
-   if(sbAudio&&sbAudio.ctx.state==='suspended')sbAudio.ctx.resume().catch(()=>{});
- },{passive:true,once:false}));
+ // Standby tone: REMOVED (2026-12-03). Live run #1 had a 1 kHz tone that kept ringing in the hosts'
+ // headphones after standby ("stayed ringing until we all refreshed"); it was then made opt-in, and is
+ // now gone entirely — no oscillator, no AudioContext, nothing in this page can make a sound. The
+ // ON STANDBY ribbon is the signal. standbyTone() stays as a no-op so older call sites are harmless.
+ function standbyTone(){}
  // Build (or rebuild) the VDO view iframe for a tile. The combo that works is
  // `room` + `view=ID` + `solo=1`: a bare view=ID renders black (stream IDs are salted by the
  // room), and `room`+`view` WITHOUT a join mode makes VDO.Ninja show its "Join Room" chooser
@@ -118,6 +78,15 @@
        else if(v&&typeof v==='object')scan(v);}};
    scan(stats);return n;
  }
+ // Logo bug (2026-12-03): the animated .RAW> pixel overlay. Loaded only when LOGO is on (so a fresh
+ // decode scramble plays every time it is switched on), unloaded when off. Scaled from 1920×1080.
+ function logoBug(on){
+   const f=document.getElementById('logo'); if(!f)return;
+   if(on){ if(f.hidden){ f.src='rawoverlay.html?pos=br&w=260&margin=48&onload=1'; f.hidden=false; } logoScale(); }
+   else if(!f.hidden){ f.hidden=true; f.src='about:blank'; }
+ }
+ function logoScale(){ const f=document.getElementById('logo'); if(!f||f.hidden)return; const r=container.getBoundingClientRect(); const k=Math.min(r.width/1920,r.height/1080)||1; f.style.transform='scale('+k+')'; f.style.left=((r.width-1920*k)/2)+'px'; f.style.top=((r.height-1080*k)/2)+'px'; }
+ window.addEventListener('resize',logoScale);
  // Broadcast snow for empty tiles (2026-12-03). Ten random-grain frames are rendered ONCE at 240×135,
  // then blitted at ~20 fps with a small horizontal jitter — a drawImage per empty tile, no per-frame
  // Math.random (the old 57k-random/66ms grain was a documented perf cost). The loop runs only while
@@ -128,6 +97,10 @@
      for(let i=0;i<d.length;i+=4){const v=Math.random();const g=v<0.62?v*45:v<0.9?45+(v-0.62)*250:120+(v-0.9)*900;d[i]=d[i+1]=d[i+2]=g|0;d[i+3]=255;}   // darker: ~60% near-black, a dim grey crawl, sparse bright specks
      x.putImageData(img,0,0);NOISE.frames.push(c);} return NOISE.frames; }
  function snowTick(){ NOISE.timer=null; const fr=snowFrames(); let any=false;
+   // standby texture: one more blit per tick while the hold screen is up
+   const sbc=document.getElementById('standby-snow'); if(sbc&&!standby.hidden){ any=true; const ctx=sbc.getContext('2d'); let i=(Math.random()*fr.length)|0; if(i===sbc._last)i=(i+1)%fr.length; sbc._last=i;
+     const sx=Math.random()<0.5?-1:1,sy=Math.random()<0.5?-1:1,dx=((Math.random()*41)|0)-20,dy=((Math.random()*21)|0)-10; ctx.setTransform(sx,0,0,sy,sx<0?NOISE.W:0,sy<0?NOISE.H:0);
+     ctx.drawImage(fr[i],dx,dy); ctx.drawImage(fr[i],dx<=0?NOISE.W+dx:dx-NOISE.W,dy); ctx.drawImage(fr[i],dx,dy<=0?NOISE.H+dy:dy-NOISE.H); ctx.drawImage(fr[i],dx<=0?NOISE.W+dx:dx-NOISE.W,dy<=0?NOISE.H+dy:dy-NOISE.H); ctx.setTransform(1,0,0,1,0,0); }
    for(const t of tiles.values()){ if(t.frame||!t.noise||!t.el.isConnected)continue; any=true;
      // 24 frames × 4 orientations × random offset = no visible loop; never the same frame twice in a row.
      let i=(Math.random()*fr.length)|0; if(i===t.snowLast)i=(i+1)%fr.length; t.snowLast=i;
@@ -195,7 +168,8 @@
    for(const [key,tile] of tiles)if(!keep.has(key)){if(tile.dropTimer)clearTimeout(tile.dropTimer);tile.el.remove();tiles.delete(key);}
    snowKick();
    const holdVisible=program.standby||!!fatalMsg||(interrupted&&monitor);   // audit 1.1: OBS (!monitor) shows the hold only for a real standby/fatal, never a transient control blip
-   standby.hidden=!holdVisible;message.textContent=fatalMsg||(program.standby?'Be right back':'Studio connection interrupted');document.getElementById('logo').hidden=!program.logo;
+   standby.hidden=!holdVisible; snowKick();
+   { const sb=document.getElementById('standby-brand'); if(sb){ if(holdVisible&&!sb.dataset.on){ sb.dataset.on='1'; sb.src='rawoverlay.html?pos=tl&margin=0&w=150&tagline=SESSIONS&interval=16&onload=1'; } else if(!holdVisible&&sb.dataset.on){ delete sb.dataset.on; sb.src='about:blank'; } } }   // standby wordmark = the animated .RAW> overlay, bronze, loaded only while standby is upmessage.textContent=fatalMsg||(program.standby?'Be right back':'Studio connection interrupted');logoBug(program.logo);
    // feature: show the session/episode metadata on the standby screen ("S2 · E14 · Title")
    const subEl=document.getElementById('standby-sub');
    if(subEl){const ep=program.episode||{};const line=[ep.season&&('S'+ep.season),ep.number&&('E'+ep.number),ep.title].filter(Boolean).join(' · ');subEl.textContent=line||'Standing by';}

@@ -2,8 +2,26 @@
 (function(){
  function ready(){
    const panel=document.querySelector('.program-panel'),stage=panel?.querySelector('.stage-shell');if(!stage)return;
-   const desk=document.createElement('section');desk.className='raw-desk';desk.innerHTML='<div class="raw-desk__head"><span class="raw-desk__title">CONTROL DESK</span><span class="raw-desk__hint">Program levels · OBS shared feed</span><button type="button" class="raw-desk__toggle" aria-label="Collapse the control desk">▾</button></div><div class="raw-desk__monitor"><span class="raw-desk__monlabel">MONITOR</span><button type="button" class="raw-monbtn">Hosts</button><span class="raw-desk__monhint">what you hear · not the program</span></div><div class="raw-desk__rack"></div>';stage.after(desk);
+   const desk=document.createElement('section');desk.className='raw-desk';desk.innerHTML='<div class="raw-desk__head"><span class="raw-desk__title">CONTROL DESK</span><span class="raw-desk__hint">Program levels · OBS shared feed</span><button type="button" class="raw-desk__toggle" aria-label="Collapse the control desk">▾</button></div><div class="raw-desk__monitor"><span class="raw-desk__monlabel">MONITOR</span><button type="button" class="raw-monbtn">Hosts</button><div class="raw-knob" role="slider" tabindex="0" aria-label="Monitor level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" title="Headphone level for the host conversation — drag up/down, scroll, or arrow keys"><i></i></div><span class="raw-lcd raw-knob__lcd">0.0</span><span class="raw-desk__monhint">what you hear · not the program</span></div><div class="raw-desk__rack"></div><div class="raw-desk__enc"><span class="raw-desk__enclab">Encoder</span><span class="raw-lcd" data-enc="encoder">OBS · —</span><span class="raw-desk__enclab">Bitrate</span><span class="raw-lcd" data-enc="bitrate">—</span><span class="raw-desk__enclab">Dropped</span><span class="raw-lcd" data-enc="dropped">—</span><span class="raw-desk__enclab">Rec</span><span class="raw-lcd" data-enc="rec">—</span></div>';stage.after(desk);
    const rack=desk.querySelector('.raw-desk__rack');let sig='',snapshot=null;
+   const dB=v=>v<=0?'-∞':((20*Math.log10(v/100)).toFixed(1).replace('-0.0','0.0'));   // 100 = unity (0.0 dB), 0 = -∞
+   // desk v3: the MONITOR knob — the one continuous control the desk owns (headphone level of the hosts'
+   // conversation, VDO {volume}). Drag up/down (1 px = 1 %), scroll, arrow keys. Not room state: local to you.
+   (function(){
+     const knob=desk.querySelector('.raw-knob'),lcd=desk.querySelector('.raw-knob__lcd');if(!knob)return;
+     const get=()=>window.rawHostCam?.monitorLevel?.()??100, set=v=>{window.rawHostCam?.setMonitorLevel?.(v);draw();};
+     function draw(){const v=get();knob.style.setProperty('--rot',(-135+v*2.7)+'deg');knob.setAttribute('aria-valuenow',String(v));lcd.textContent=dB(v);knob.classList.toggle('is-off',!window.rawHostCam?.isPublishing?.());}
+     let drag=null;
+     knob.addEventListener('pointerdown',e=>{drag={y:e.clientY,v:get()};knob.setPointerCapture(e.pointerId);e.preventDefault();});
+     knob.addEventListener('pointermove',e=>{if(!drag)return;set(drag.v+(drag.y-e.clientY));});
+     knob.addEventListener('pointerup',()=>{drag=null;});knob.addEventListener('pointercancel',()=>{drag=null;});
+     knob.addEventListener('wheel',e=>{e.preventDefault();set(get()+(e.deltaY<0?3:-3));},{passive:false});
+     knob.addEventListener('keydown',e=>{const k=e.key;if(k==='ArrowUp'||k==='ArrowRight'){set(get()+(e.shiftKey?10:1));e.preventDefault();}else if(k==='ArrowDown'||k==='ArrowLeft'){set(get()-(e.shiftKey?10:1));e.preventDefault();}else if(k==='Home'){set(100);e.preventDefault();}else if(k==='End'){set(0);e.preventDefault();}});
+     knob.addEventListener('dblclick',()=>set(100));
+     window.addEventListener('raw-hostcam-state',draw);draw();
+   })();
+   // Encoder readouts: filled by a future OBS bridge (raw-encoder-state event); until then they read "—".
+   window.addEventListener('raw-encoder-state',e=>{const d=e.detail||{};for(const el of desk.querySelectorAll('[data-enc]')){const k=el.dataset.enc;if(d[k]!=null){el.textContent=d[k];el.classList.toggle('on',!!d[k+'On']);}}});
    // Collapsible desk: on compact/short laptops nest the mixer so the stage keeps the
    // height. Click the header to toggle; the choice is remembered per browser. Default
    // collapsed on compact screens unless the operator has set a preference.
@@ -37,12 +55,12 @@
      const chs=channels(),next=JSON.stringify(chs);
      if(sig!==next){sig=next;rack.replaceChildren();for(const ch of chs){
        const strip=document.createElement('div');strip.className='raw-strip'+(ch.slot==='master'?' raw-strip--master':'');strip.dataset.slot=ch.slot;
-       const name=document.createElement('div');name.className='raw-strip__name';name.textContent=ch.name;
-       strip.innerHTML='<div class="raw-strip__body"><input type="range" class="raw-fader" min="0" max="100" value="100" orient="vertical"><div class="raw-vu"><span class="raw-vu__fill"></span></div></div><div class="raw-strip__btns"><button type="button" class="raw-mbtn" title="Mutes this channel in the OBS/program feed — not what you hear">PROGRAM</button></div><div class="raw-strip__state"></div>';   // fable §1: relabelled MUTE→PROGRAM so it is never confused with the MONITOR (what you hear)
+       const name=document.createElement('div');name.className='raw-strip__name';name.textContent=ch.name;const led=document.createElement('i');led.className='raw-led';led.setAttribute('aria-hidden','true');name.appendChild(led);   // desk v3: seat-state LED on the scribble strip
+       strip.innerHTML='<div class="raw-strip__body"><input type="range" class="raw-fader" min="0" max="100" value="100" orient="vertical"><div class="raw-vu"><span class="raw-vu__fill"></span></div><div class="raw-scale" aria-hidden="true"><span>+6</span><span>0</span><span>-12</span><span>-∞</span></div></div><span class="raw-lcd raw-strip__lcd" title="Program gain">0.0</span><div class="raw-strip__btns"><button type="button" class="raw-mbtn" title="Mutes this channel in the OBS/program feed — not what you hear">PROGRAM</button></div><div class="raw-strip__state"></div>';   // fable §1: relabelled MUTE→PROGRAM so it is never confused with the MONITOR (what you hear)
        strip.prepend(name);const f=strip.querySelector('input');f.setAttribute('aria-label',ch.name+' program level');
        // audit 2.5: 150ms debounce while dragging (was 80ms → ~12 sends/s) plus a guaranteed
        // final send on release, so the room never storms yet always lands the released value.
-       let debounce;f.addEventListener('input',()=>{clearTimeout(debounce);debounce=setTimeout(()=>send(ch.slot,{gain:+f.value}),150);});
+       let debounce;f.addEventListener('input',()=>{const l=strip.querySelector('.raw-strip__lcd');if(l)l.textContent=dB(+f.value);clearTimeout(debounce);debounce=setTimeout(()=>send(ch.slot,{gain:+f.value}),150);});   // LCD tracks the cap while dragging
        f.addEventListener('change',()=>{clearTimeout(debounce);send(ch.slot,{gain:+f.value});});
        strip.querySelector('button').addEventListener('click',()=>send(ch.slot,{muted:ch.slot==='master'?!snapshot.program.masterMuted:!snapshot.program.mix[ch.slot]?.muted}));rack.appendChild(strip);
      }}
@@ -56,7 +74,11 @@
        const me=window.RawHost?.state?.().clientId, hc=window.RawHostCam;
        if(member&&me&&member.id===me&&hc&&window.RawSeat){ if(hc.state==='off')seat=window.RawSeat.states.nocam; else if(hc.state==='connecting')seat=window.RawSeat.states.connecting; else if(hc.camOff)seat=window.RawSeat.states.nocam; }
        strip.querySelector('.raw-strip__state').textContent=master?'Program':mix.muted?'Muted':(seat?seat.short:(src&&!src.disconnected?'LIVE':'ABSENT'));
+       // desk v3: one LED per strip carries the seat state (green live · amber connecting/reconnecting · red muted · off absent); the strip dims when absent.
+       const key=master?(snapshot.program.masterMuted?'muted':'live'):mix.muted?'muted':(seat?seat.key:'absent');
+       strip.dataset.seat=key; strip.dataset.offline=String(!master&&key==='absent');
        strip.querySelector('.raw-vu__fill').style.height=(master?programLevel():Math.min(100,src?.loudness||0))+'%';
+       const lcd=strip.querySelector('.raw-strip__lcd');if(lcd)lcd.textContent=mix.muted?'MUTE':dB(mix.gain);
      }
    }
    window.addEventListener('raw-room-state',e=>{snapshot=e.detail;render();});

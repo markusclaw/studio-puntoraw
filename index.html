@@ -543,6 +543,73 @@
 		})();
 		</script>
 
+		<!-- ── Arrangement (2026-12-03): two bars. Header gets the invite link; the session bar gets the
+		     output group (state · scene link · open · rec) on its right, so no third row is needed. ── -->
+		<script>
+		(function(){
+			const ses=document.querySelector('.session-bar'), status=document.querySelector('.topbar__status'); if(!ses||!status) return;
+			// --- output group → right side of the session bar
+			const out=document.createElement('div'); out.className='raw-outgrp'; out.setAttribute('aria-label','Output');
+			out.innerHTML='<span class="raw-outgrp__lab">Output</span>'+
+				'<div class="raw-outstate" data-state="idle"><span class="raw-outstate__led" aria-hidden="true"></span><span class="raw-outstate__txt">—</span></div>'+
+				'<div class="raw-olink raw-olink--scene"></div>'+
+				'<button type="button" class="raw-okey" data-click="open-scene" title="Open the program in a new window">Open</button>'+
+				'<button type="button" class="raw-okey" data-click="record-scene" title="Open the program with recording hints for OBS">Rec</button>'+
+				'<div class="raw-obshelp"><button type="button" class="raw-okey raw-okey--icon raw-obshelp__btn" aria-expanded="false" aria-label="OBS setup" title="OBS setup">?</button>'+
+				'<div class="raw-obshelp__pop" role="dialog" aria-label="OBS setup" hidden><div class="raw-obshelp__t">OBS setup</div>'+
+				'<p>Add the <b>Scene</b> link as one <b>Browser Source</b> in OBS (1920×1080). The studio composes the feeds; OBS captures and streams to YouTube.</p>'+
+				'<p class="raw-obshelp__warn">Enable audio on that Browser Source, and give OBS no other audio input — the program link carries every host. Start recording and streaming in OBS.</p>'+
+				'<p class="raw-obshelp__dim">Rec opens the program with recording hints for OBS. The old Output / Stream tabs now live in this row.</p></div></div>';
+			ses.appendChild(out);
+			// OBS help popover (replaces the Stream tab's setup text)
+			const hb=out.querySelector('.raw-obshelp__btn'), hp=out.querySelector('.raw-obshelp__pop');
+			const closeHelp=()=>{hp.hidden=true;hb.setAttribute('aria-expanded','false');};
+			hb.addEventListener('click',e=>{e.stopPropagation();const o=hp.hidden;hp.hidden=!o;hb.setAttribute('aria-expanded',String(o));});
+			document.addEventListener('click',e=>{if(!hp.hidden&&!out.querySelector('.raw-obshelp').contains(e.target))closeHelp();});
+			document.addEventListener('keydown',e=>{if(e.key==='Escape')closeHelp();});
+			const scene=document.getElementById('copy-scene-top'); if(scene){ out.querySelector('.raw-olink--scene').appendChild(scene); const l=scene.querySelector('.topbar__scene-label'); if(l) l.textContent='OBS'; scene.title='The OBS Browser Source link (your stream link) — click to copy'; }
+			// --- row 3: ROOM — invite link + room password in the open (the Room popover, flattened)
+			const inv=document.createElement('div'); inv.className='raw-roombar'; inv.setAttribute('aria-label','Room links');
+			inv.innerHTML='<span class="raw-outgrp__lab">Room</span>'+
+				'<div class="raw-olink"><span class="raw-olink__k">Invite</span><span class="raw-olink__v" id="invite-link-top" title="Guest invite link — click to copy">—</span><button type="button" class="raw-okey raw-okey--icon" data-click="copy-invite" title="Copy invite link" aria-label="Copy invite link"><i class="las la-copy"></i></button></div>'+
+				'<div class="raw-olink raw-olink--pw"><span class="raw-olink__k">Password</span><span class="raw-olink__v raw-olink__v--pw" id="room-password-top" title="Room password — click to copy">—</span><button type="button" class="raw-okey raw-okey--icon raw-pwreveal" aria-pressed="false" title="Show password" aria-label="Show password"><i class="las la-eye"></i></button><button type="button" class="raw-okey raw-okey--icon" data-click="copy-password" title="Copy room password" aria-label="Copy room password"><i class="las la-key"></i></button></div>';
+			ses.after(inv);
+			// --- mirrors
+			const lcd=inv.querySelector('#invite-link-top'), src=document.getElementById('invite-link');
+			const pwl=inv.querySelector('#room-password-top'), pws=document.getElementById('room-password-display'), rev=inv.querySelector('.raw-pwreveal'); let shown=false;
+			const ost=document.getElementById('output-status'), oled=out.querySelector('.raw-outstate'), otxt=out.querySelector('.raw-outstate__txt');
+			const sync=()=>{ if(src && src.value && lcd.textContent!==src.value) lcd.textContent=src.value;
+				if(pws){ const v=pws.value||''; const show=(!v||/no password/i.test(v))?'— none —':(shown?v:'•'.repeat(Math.min(24,v.length))); if(pwl.textContent!==show) pwl.textContent=show; }
+				if(ost){ const v=ost.querySelector('.output-status__value'); const t=v?v.textContent.trim():''; if(t&&otxt.textContent!==t) otxt.textContent=t; oled.dataset.state=ost.dataset.state||'idle'; } };
+			rev.addEventListener('click',()=>{shown=!shown;rev.setAttribute('aria-pressed',String(shown));rev.title=shown?'Hide password':'Show password';rev.querySelector('i').className=shown?'las la-eye-slash':'las la-eye';sync();});
+			window.addEventListener('raw-program-rendered', sync); setInterval(sync, 1500); sync();
+			for(const el of [out,inv]) el.addEventListener('click', e=>{ const b=e.target.closest('[data-click]'); if(b) document.getElementById(b.dataset.click)?.click(); });
+			lcd.addEventListener('click', ()=>document.getElementById('copy-invite')?.click());
+			pwl.addEventListener('click', ()=>document.getElementById('copy-password')?.click());
+		})();
+		</script>
+
+		<!-- ── Tally + session clock in the header (hardware register, 2026-12-03) ── -->
+		<script>
+		(function(){
+			const bar=document.querySelector('.topbar__status'); if(!bar) return;
+			const t=document.createElement('div'); t.className='raw-tally'; t.dataset.live='false'; t.setAttribute('role','status'); t.setAttribute('aria-live','polite');
+			t.innerHTML='<span class="raw-tally__led" aria-hidden="true"></span><span class="raw-tally__lbl">Off air</span><span class="raw-lcd raw-tally__clock">00:00:00</span>';
+			bar.insertBefore(t, bar.firstChild);
+			const lbl=t.querySelector('.raw-tally__lbl'), clock=t.querySelector('.raw-tally__clock');
+			let startedAt=null, live=false, skew=0, timer=null;
+			function fmt(ms){ ms=Math.max(0,ms); const s=Math.floor(ms/1000); const h=Math.floor(s/3600), m=Math.floor((s%3600)/60), x=s%60; return [h,m,x].map(n=>String(n).padStart(2,'0')).join(':'); }
+			function tick(){ clock.textContent = live && startedAt ? fmt(Date.now()+skew-startedAt) : '00:00:00'; }
+			window.addEventListener('raw-room-state', e => {
+				const st=e.detail||{}, ses=st.program&&st.program.session||{};
+				if (typeof st.serverTime==='number') skew = st.serverTime - Date.now();   // clock runs on the room's time, same on every console
+				live=!!ses.live; startedAt=ses.startedAt||null;
+				t.dataset.live=String(live); lbl.textContent = live ? 'On air' : 'Off air';
+				tick(); clearInterval(timer); if (live) timer=setInterval(tick,1000);
+			});
+		})();
+		</script>
+
 		<!-- ── Episode title sync ── -->
 		<script>
 		(function(){
