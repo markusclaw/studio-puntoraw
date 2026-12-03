@@ -25,7 +25,11 @@
    const now=Date.now();
    if(tile.lastGain===gain && tile.lastMuted===muted && tile.volAt && now-tile.volAt<10000) return;
    tile.lastGain=gain;tile.lastMuted=muted;tile.volAt=now;
-   tile.frame.contentWindow?.postMessage({volume:gain},'https://vdo.ninja');
+   // LIVE-RUN #1 root cause (found 2026-12-02): VDO's iframe `volume` command is a PERCENTAGE
+   // (0–200, 100 = unity; see vdo.ninja iframe-examples.js), not a 0–1 fraction. We sent {volume:1}
+   // → every tile in OBS sat at 1 %, so only Greg's mic (reaching OBS through the Revelator, not
+   // through a tile) made it to YouTube. Send 0–100.
+   tile.frame.contentWindow?.postMessage({volume:Math.round(gain*100)},'https://vdo.ninja');
    tile.frame.contentWindow?.postMessage({mute:muted},'https://vdo.ninja');
  }
  // Standby test tone (~1kHz, the SMPTE-bars tone). LIVE-RUN #1 (fable §2) reworked this:
@@ -86,7 +90,11 @@
    tile.streamID=streamID;tile.connected=false;tile.mountAt=Date.now();
    tile.frames=-1;tile.framesAt=Date.now();tile.remountAt=Date.now();
    tile.volAt=0;tile.lastGain=null;tile.lastMuted=null;   // audit 2.6: reset the volume cache so the new iframe is (re)addressed on load
-   const q=new URLSearchParams({room,view:streamID,solo:'1',cleanoutput:'',autostart:'',speakermute:'',transparent:'',cover:box.cover===false?'0':'1'});
+   // speakermute (= &mutespeaker, "auto mutes the speaker") only on the console monitor, which is
+   // force-muted anyway. The OBS output must NOT start muted: that relied on a later {mute:false}
+   // landing, and if it ever misses (iframe not ready yet) the tile stays silent on air.
+   const q=new URLSearchParams({room,view:streamID,solo:'1',cleanoutput:'',autostart:'',transparent:'',cover:box.cover===false?'0':'1'});
+   if(monitor)q.set('speakermute','');
    if(client.roomPassword)q.set('password',client.roomPassword);   // 3.1: the room key comes from the server (on join), never from the URL
    // The console's own preview pane is a monitor, not the OBS output: ask the publisher for a
    // lighter stream so each host's upload (VDO is peer-to-peer) isn't multiplied at full rate.
@@ -114,8 +122,11 @@
    if(!snapshot)return;
    const program=snapshot.program,scene=program.scenes.find(s=>s.id===program.activeSceneId),keep=new Set();
    document.body.style.background=program.brand.background;
+   const seenSlots=new Set();
    for(const box of scene?.layout||[]){
-     const key=box.slot;keep.add(key);let tile=tiles.get(key);   // audit 1.5: key tiles by SLOT (stable) not box.id (regenerated on every layout switch) so mode changes restyle in place instead of remounting the VDO iframe
+     // N9: key by slot (stable across mode switches), but a SECOND box for the same slot (manual
+     // add/drag) falls back to its box.id so it renders as its own tile instead of collapsing.
+     const key=seenSlots.has(box.slot)?'box:'+box.id:box.slot;seenSlots.add(box.slot);keep.add(key);let tile=tiles.get(key);   // audit 1.5: key tiles by SLOT (stable) not box.id (regenerated on every layout switch) so mode changes restyle in place instead of remounting the VDO iframe
      if(!tile){const el=document.createElement('div');el.className='tile';const wait=document.createElement('div');wait.className='waiting';const name=document.createElement('div');name.className='name';el.append(wait,name);container.appendChild(el);tile={el,wait,name,frame:null,streamID:null};tiles.set(key,tile);}
      tile.slot=box.slot+1;tile.box=box;
      Object.assign(tile.el.style,{left:box.x+'%',top:box.y+'%',width:box.w+'%',height:box.h+'%',zIndex:box.z,borderRadius:program.brand.radius+'px'});

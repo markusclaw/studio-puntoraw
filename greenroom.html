@@ -238,13 +238,19 @@ els.camSel.addEventListener("change", switchDevices);
 els.micSel.addEventListener("change", switchDevices);
 
 /* Only admitted guests publish; host claims carry across the greenroom handoff. */
-let client=null, publisher=null, confirmed=false;
+let client=null, publisher=null, confirmed=false, everJoined=false;   // N1: "ever joined" is what the offline branch must test — client.joined is already false by the time 'offline' fires
 function stopPublisher(){if(publisher){publisher.remove();publisher=null;}}
 function startCamera(member){
   if(publisher)return;
   if(previewStream){previewStream.getTracks().forEach(t=>t.stop());previewStream=null;}stopMeter();
-  const q=new URLSearchParams({room:ROOM,webcam:'',push:member.streamID,label:NAME,cleanoutput:'',autostart:'',quality:'1',maxframerate:'30',videobitrate:'2500',meshcast:'video'});   // audit 2.3: cap guest publish (720p/30/2.5Mbps ceiling; only reduces, never disables). meshcast=video (2026-09-25): guest uploads video once to VDO's relay instead of once per receiver — same P2P-fan-out lag fix as the hosts; audio stays P2P.
-  if(PASS)q.set('password',PASS);
+  // audit 2.3: cap guest publish (720p/30/2.5Mbps ceiling; only reduces, never disables). meshcast=video:
+  // guest uploads video once to VDO's relay instead of once per receiver; audio stays P2P.
+  // N4: meshcastbitrate caps the RELAY leg (videobitrate is a viewer-side request and does not).
+  // N5: novideo — the guest's device (often a phone) must not decode every host's video.
+  const q=new URLSearchParams({room:ROOM,webcam:'',push:member.streamID,label:NAME,cleanoutput:'',autostart:'',quality:'1',maxframerate:'30',videobitrate:'2500',meshcast:'video',meshcastbitrate:'2500',novideo:''});
+  // 3.1: the room key is issued by the worker on join (client.roomPassword); the invite link no longer
+  // carries it. A URL password is kept only as a fallback for old links.
+  const key=(client&&client.roomPassword)||PASS; if(key)q.set('password',key);
   const cam=els.camSel.selectedOptions[0]?.textContent,mic=els.micSel.selectedOptions[0]?.textContent;
   if(cam&&cam!=='Default')q.set('videodevice',cam);if(mic&&mic!=='Default')q.set('audiodevice',mic);
   publisher=document.createElement('iframe');publisher.allow='camera; microphone; autoplay; fullscreen';publisher.title='Your camera and conversation';publisher.src=VDO_BASE+'/?'+q;
@@ -259,6 +265,7 @@ function enter(){
   confirmed=true;els.enterBtn.disabled=true;id('pfHint').textContent=CREW?(takeover?'Taking the seat over here…':'Checking your seat…'):'Connecting to the host…';
   client=new RawRoomClient(ROOM,{...session,name:NAME,seat:CREW?SEAT:'',code,ready:false,takeover});
   client.addEventListener('joined',e=>{
+    everJoined=true;
     if(CREW){
       sessionStorage.setItem('raw.host.identity',JSON.stringify({name:NAME,code}));
       sessionStorage.setItem('raw.host.seat',SEAT);
@@ -282,10 +289,10 @@ function enter(){
   // audit 4.6: if the room service is unreachable BEFORE we ever joined, the Enter button was left
   // stuck disabled. Reset it and say so. Once joined, keep the camera alive across a blip (audit 1.2).
   client.addEventListener('offline',()=>{
-    if(!client.joined){ els.enterBtn.disabled=false; confirmed=false; els.preflight.classList.remove('hidden'); id('pfHint').textContent='Room service unreachable — check your connection and try again.'; return; }
+    if(!everJoined){ els.enterBtn.disabled=false; confirmed=false; els.preflight.classList.remove('hidden'); id('pfHint').textContent='Room service unreachable — check your connection and try again.'; return; }   // N1: only a never-joined client goes back to preflight; an admitted guest rides out the blip (auto-reconnect, camera stays up)
     els.statusT.textContent='Reconnecting…';els.statusS.textContent='Camera stays live; reconnecting to the room…';
   });
-  client.addEventListener('fatal',e=>{stopPublisher();confirmed=false;els.enterBtn.disabled=false;els.preflight.classList.remove('hidden');
+  client.addEventListener('fatal',e=>{stopPublisher();confirmed=false;everJoined=false;els.enterBtn.disabled=false;els.preflight.classList.remove('hidden');els.stage.classList.add('hidden');
     // Seat takeover: when this seat is active on another device, don't dead-end — offer to take it
     // over here. The next Enter click re-joins with takeover set, which disconnects the other device.
     if(CREW && client.failCode==='occupied'){

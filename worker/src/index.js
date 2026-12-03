@@ -170,7 +170,9 @@ export class RawStudioRoom extends DurableObject {
       // RJ-gated: while a controller is live, only RJ may override it. A vacant
       // badge (expired, or the holder has left) anyone ready may fill; the
       // current holder may always refresh their own lease.
-      const live=this.badge.hostId && this.badge.expiresAt>Date.now() && this.members().some(x=>x.id===this.badge.hostId);
+      // N2: the badge is live while its LEASE is valid — not only while the holder's socket is present.
+      // Otherwise a 3 s blip on the holder let anyone claim, undoing the 1.4 lease-hold.
+      const live=this.badge.hostId && this.badge.expiresAt>Date.now();
       if(live && this.badge.hostId!==a.id && a.seat!=='rj') return this.error(ws,'forbidden','RJ holds control — ask to have it passed.');
       this.badge={hostId:a.id,term:this.badge.term+1,expiresAt:Date.now()+LEASE_MS};
     } else if(m.type==='pass') {

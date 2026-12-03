@@ -117,6 +117,7 @@ function passHostTo(targetId) {
 function admitGuest(id) { if (amHost()) sendSocket({ type: "admit", target: id }); }
 function denyGuest(id)  { if (amHost()) sendSocket({ type: "deny",  target: id }); }
 function knockingGuests() { return runtime.members.filter(m => m.role === "guest" && !m.admitted && !m.denied); }   // audit 4.6: a denied guest is not "waiting"
+function deniedGuests()   { return runtime.members.filter(m => m.role === "guest" && !m.admitted && m.denied); }     // N3: still connected, turned away — can be re-admitted
 function admittedGuests() { return runtime.members.filter(m => m.role === "guest" && m.admitted); }
 
 /* Called from the join card. */
@@ -164,7 +165,7 @@ function connectSocket() {
     window.dispatchEvent(new CustomEvent('raw-room-secrets',{detail:{roomPassword:client.roomPassword,viewerToken:client.viewerToken}}));
     render();});
   client.addEventListener('state',e=>{
-    runtime.connected=client.joined; runtime.badge=e.detail.badge; runtime.members=e.detail.members;
+    runtime.connected=client.joined; runtime.badge=e.detail.badge; runtime.members=e.detail.members; runtime.serverTime=e.detail.serverTime;
     window.dispatchEvent(new CustomEvent('raw-room-state',{detail:e.detail})); render();
   });
   client.addEventListener('offline',()=>{runtime.connected=false;render();});   // audit 1.2: keep the camera publisher alive across a control-channel blip; it is torn down only on fatal/replaced or an explicit Leave
@@ -405,7 +406,9 @@ function render() {
 	if (!joined) return;
 
 	// RJ-gated control: while a controller is present, only RJ may take over.
-	const holderPresent = !!(runtime.badge.hostId && runtime.members.some(m => m.id === runtime.badge.hostId));
+	// N2: "present" means the holder's LEASE is live (server clock), not merely that their socket is up —
+	// matches the worker's claim rule, so the button never offers a takeover the server will refuse.
+	const holderPresent = !!(runtime.badge.hostId && (runtime.members.some(m => m.id === runtime.badge.hostId) || (runtime.badge.expiresAt || 0) > (runtime.serverTime || 0)));
 	const iAmRj = !!(myMember() && myMember().seat === "rj");
 
 	// "You are <name>" + leave
@@ -468,7 +471,8 @@ function render() {
 	if (runtime.el.knock) {
 		const knockers = amHost() ? knockingGuests() : [];
 		const admitted = amHost() ? admittedGuests() : [];   // audit 4.6: admitted guests get a Remove
-		runtime.el.knock.dataset.show = (knockers.length || admitted.length) ? "true" : "false";
+		const denied = amHost() ? deniedGuests() : [];       // N3: a mis-clicked Deny/Remove is reversible while the guest is still connected
+		runtime.el.knock.dataset.show = (knockers.length || admitted.length || denied.length) ? "true" : "false";
 		let khtml = "";
 		if (knockers.length) {
 			khtml += `<div class="kh">Greenroom<span class="n">${knockers.length} waiting</span></div>` +
@@ -483,6 +487,13 @@ function render() {
 				admitted.map(m =>
 					`<div class="krow"><span class="nm">${escapeHtml(m.name)}</span>` +
 					`<button class="deny" data-remove="${escapeHtml(m.id)}">Remove</button></div>`
+				).join("");
+		}
+		if (denied.length) {
+			khtml += `<div class="kh">Denied<span class="n">${denied.length}</span></div>` +
+				denied.map(m =>
+					`<div class="krow"><span class="nm">${escapeHtml(m.name)}</span>` +
+					`<button class="admit" data-admit="${escapeHtml(m.id)}">Re-admit</button></div>`
 				).join("");
 		}
 		runtime.el.knock.innerHTML = khtml;

@@ -894,7 +894,10 @@ window.rawCanControl = function(){ return !!window.RawHost?.canControl(); };
    back here with raw.host.enter=1: auto-join as that crew (no chooser flash) and
    let hostcam auto-publish their camera into their fixed seat box. One-shot. */
 (function(){
-  var entering=false; try{ entering = sessionStorage.getItem('raw.host.enter')==='1'; }catch(e){}
+  var entering=false, seat=''; try{ entering = sessionStorage.getItem('raw.host.enter')==='1'; seat = sessionStorage.getItem('raw.host.seat')||''; }catch(e){}
+  // N8: when a seat is saved, host.js auto-rejoins on its own (audit 1.3); submitting the gate here too
+  // produced a second connect that the worker then replaced. Just clear the flag and let host.js do it.
+  if(entering && seat){ try{ sessionStorage.removeItem('raw.host.enter'); }catch(e){} return; }
   if(!entering) return;
   window.__rawAutoEntering = true;                       // synchronous: chooser stays hidden
   try{ sessionStorage.removeItem('raw.host.enter'); }catch(e){}

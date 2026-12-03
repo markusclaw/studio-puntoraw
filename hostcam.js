@@ -16,7 +16,8 @@
   function setCamera(on){if(!frame)return;post({camera:!!on});camOff=!on;emitState();}
   function setMonitor(muted){monMuted=!!muted;try{sessionStorage.setItem('raw.host.monmute',monMuted?'1':'0');}catch(e){}if(frame)post({mute:monMuted});emitState();}
   function toast(msg){try{window.rawToast&&window.rawToast(msg);}catch(e){}}
-  function stop(explicit=true){if(frame){frame.remove();frame=null;}state='off';micMuted=false;camOff=false;if(explicit){wanted=false;sessionStorage.setItem('raw.host.autopub','0');}emitState();}
+  let liveTimer=null;
+  function stop(explicit=true){clearTimeout(liveTimer);liveTimer=null;if(frame){frame.remove();frame=null;}state='off';micMuted=false;camOff=false;if(explicit){wanted=false;sessionStorage.setItem('raw.host.autopub','0');}emitState();}
   // explicit=true means the operator clicked; only then do we toast why a start bailed, so the
   // silent auto-retry on every room-state event (wanted flag) never spams (audit 4.5).
   function start(explicit){
@@ -43,10 +44,14 @@
     // the lowest latency. Adds a small relay hop of latency; falls back to P2P if the relay drops.
     // Viewer-side framerate caps were ruled out: VDO does not allow a viewer to request a lower fps
     // (&fps/&maxframerate are publisher-only), so the relay is the correct lever, not a tile param.
-    const q=new URLSearchParams({room:st.room,webcam:'',push:me.streamID,label:me.name,cleanoutput:'',autostart:'',nosettings:'',quality:'1',maxframerate:'30',videobitrate:'2500',meshcast:'video',novideo:''});
+    const q=new URLSearchParams({room:st.room,webcam:'',push:me.streamID,label:me.name,cleanoutput:'',autostart:'',nosettings:'',quality:'1',maxframerate:'30',videobitrate:'2500',meshcast:'video',meshcastbitrate:'2500',novideo:''});   // N4: meshcastbitrate caps the relay leg; videobitrate alone only governs the P2P fallback
     if(st.password)q.set('password',st.password);
     for(const [key,param] of [['cam','videodevice'],['mic','audiodevice']]){const v=sessionStorage.getItem('raw.host.'+key);if(v&&v!=='Default')q.set(param,v);}
     frame=document.createElement('iframe');frame.className='raw-hostcam-pub';frame.title='My camera and host conversation';frame.allow='camera; microphone; autoplay';frame.src='https://vdo.ninja/?'+q;document.body.appendChild(frame);sync();
+    // N6: if VDO never reports the camera actually started (permission denied, device busy), don't sit
+    // on "Connecting…" forever — drop back to off and say so.
+    // Warn-only: never tear the publisher down on a timer (if VDO's event names drift we'd kill a working camera).
+    clearTimeout(liveTimer);liveTimer=setTimeout(()=>{if(state==='connecting'){toast('Camera not confirmed after 15 s — check browser camera/mic permission (click the lock icon), then Join camera again.');}},15000);
   }
   let btn,micBtn,camBtn;
   // audit 4.5: the label reflects the real publish state, not merely that an iframe exists.
@@ -61,7 +66,9 @@
   // Only claim "connected" once VDO reports the publisher is actually up.
   window.addEventListener('message',e=>{
     if(e.origin!=='https://vdo.ninja'||!frame||e.source!==frame.contentWindow)return;
-    if(['joined-room','video-created','view-connection','loaded','started'].includes(e.data?.action)){ if(state==='connecting'){state='live';micMuted=false;camOff=false;if(monMuted)post({mute:true});emitState();} }   // fable §1: re-apply the operator's monitor-mute preference to the fresh iframe
+    // N6: only events that follow getUserMedia count as "connected". joined-room / loaded fire before
+    // the camera is even requested, so a denied permission used to show "Camera connected".
+    if(['video-created','started'].includes(e.data?.action)){ if(state==='connecting'){clearTimeout(liveTimer);liveTimer=null;state='live';micMuted=false;camOff=false;if(monMuted)post({mute:true});emitState();} }   // fable §1: re-apply the operator's monitor-mute preference to the fresh iframe
   });
   function ready(){
     btn=document.createElement('button');btn.type='button';btn.className='raw-bcast-btn raw-hostcam-btn';
