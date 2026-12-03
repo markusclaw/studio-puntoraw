@@ -444,7 +444,7 @@ async function refreshState() {
 	try {
 		const detailedState = await frameRequest({ getDetailedState: true }, "detailedState");
 		applyDetailedState(detailedState);
-		setStatus(camSummary(), "live");   // audit 4.2: one vocabulary — the pill counts live host cameras
+		setStatus("Connected", "live");   // UX #2: the crew panel is the one place that says who has a camera; this pill only says the console is talking to the room
 	} catch (error) {
 		setStatus("Reconnecting", "idle");
 	}
@@ -817,8 +817,10 @@ function renderSources() {
 	sources.forEach(source => {
 		const isPlaceholder = Boolean(source.placeholder);
 		const onStage = isSourceOnStage(source);
+		const isSelfCard = !!(window.rawHostCam && window.rawHostCam.streamID && source.streamID === window.rawHostCam.streamID());
 		const card = document.createElement("article");
 		card.className = "source-card";
+		card.dataset.self = isSelfCard ? "true" : "false";   // UX #5: your own seat sits first, labelled YOU
 		card.draggable = !source.disconnected;
 		card.dataset.sourceId = source.streamID;
 		card.dataset.onStage = onStage ? "true" : "false";
@@ -827,12 +829,28 @@ function renderSources() {
 			card.addEventListener("dragstart", event => {
 				event.dataTransfer.setData("application/x-studio-source", source.streamID);
 				event.dataTransfer.effectAllowed = "copyMove";
-				stage.dataset.dropActive = "true";
+				markDropTargets(source);
 			});
-			card.addEventListener("dragend", () => {
-				delete stage.dataset.dropActive;
-			});
+			card.addEventListener("dragend", clearDropTargets);
 		}
+		// UX: drop one crew card onto another = swap their stage positions (or take the target's tile if
+		// the dragged one isn't on stage yet). The gesture people reach for first.
+		card.addEventListener("dragover", event => {
+			if (!Array.from(event.dataTransfer.types || []).includes("application/x-studio-source")) return;
+			event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "move";
+			card.dataset.dropTarget = "true";
+		});
+		card.addEventListener("dragleave", event => { if (!card.contains(event.relatedTarget)) delete card.dataset.dropTarget; });
+		card.addEventListener("drop", event => {
+			event.preventDefault(); event.stopPropagation(); delete card.dataset.dropTarget;
+			const draggedId = event.dataTransfer.getData("application/x-studio-source");
+			if (!draggedId || draggedId === source.streamID) return;
+			if (!window.rawCanControl?.()) { setStatus("Take control to move people on stage", "idle"); return; }
+			const scene = getActiveScene(); if (!scene || scene.auto) return;
+			const targetItem = scene.layout.find(item => sourceMatchesLayoutItem(source, item));
+			if (!targetItem) { setStatus(`${source.label || "That seat"} isn't on stage — drop onto a stage tile instead`, "idle"); return; }
+			assignSourceToLayoutItem(draggedId, targetItem.id);
+		});
 
 		const preview = document.createElement("div");
 		preview.className = "source-card__preview";
@@ -871,7 +889,7 @@ function renderSources() {
 		name.textContent = source.label || source.streamID;
 		const slot = document.createElement("span");
 		slot.className = "source-card__slot";
-		slot.textContent = source.slot ? `Slot ${source.slot}` : "Manual";
+		slot.textContent = (isSelfCard ? "YOU · " : "") + (source.slot ? `Slot ${source.slot}` : "Manual");
 		header.append(name, slot);
 
 		// audit 4.2: role/placement in meta; canonical connection state (LIVE / NO CAM / RECONNECTING /
@@ -881,6 +899,7 @@ function renderSources() {
 		meta.className = "source-card__meta";
 		meta.textContent = isPlaceholder ? (source.sample ? "Sample test asset" : "Reserved guest slot") : `${source.slot<=3 ? "Host" : "Guest"} · ${onStage ? "On stage" : "Backstage"}`;
 
+		card.dataset.seatState = seat.key;   // UX #5: absent seats collapse to a one-line row (CSS)
 		const sourceState = document.createElement("div");
 		sourceState.className = "source-card__state";
 		sourceState.dataset.state = seat.key;
@@ -1018,6 +1037,51 @@ function renderScenes() {
 	});
 }
 
+// UX #1: the overlay draws the SAME presence-driven stage as program.js, so the editor's boxes never
+// outline three columns while the output shows one. Duo/Triple mode layouts only; everything else as saved.
+function isModeLayoutShape(layout) {
+	if (!layout || layout.length < 2 || layout.length > 3) return false;
+	const t = 100 / 3;
+	const R = layout.length === 2 ? [{ x: 0, y: 0, w: 50, h: 100 }, { x: 50, y: 0, w: 50, h: 100 }] : [{ x: 0, y: 0, w: t, h: 100 }, { x: t, y: 0, w: t, h: 100 }, { x: 2 * t, y: 0, w: t, h: 100 }];
+	return layout.every((b, i) => Math.abs(b.x - R[i].x) < 1 && Math.abs(b.y - R[i].y) < 1 && Math.abs(b.w - R[i].w) < 1 && Math.abs(b.h - R[i].h) < 1);
+}
+
+// UX drag hints: while a crew card is being dragged, every stage tile announces what dropping on it does.
+function markDropTargets(source) {
+	const scene = getActiveScene();
+	stage.dataset.dropActive = "true";
+	stage.dataset.dragLabel = source.label || "";
+	stageOverlay.querySelectorAll(".layout-box").forEach(box => {
+		const item = scene && scene.layout.find(i => i.id === box.dataset.boxId);
+		if (!item) { box.dataset.dropHint = "Live only — drop target appears off air"; return; }
+		if (sourceMatchesLayoutItem(source, item)) { box.dataset.dropHint = "✓ already here"; box.dataset.dropSame = "true"; return; }
+		const who = sourceLabelForItem(item);
+		box.dataset.dropHint = who ? `↔ swap with ${who}` : "→ put here";
+	});
+}
+function clearDropTargets() {
+	delete stage.dataset.dropActive; delete stage.dataset.dragLabel;
+	stageOverlay.querySelectorAll(".layout-box").forEach(box => { delete box.dataset.dropHint; delete box.dataset.dropSame; delete box.dataset.dropTarget; });
+	sourceList.querySelectorAll(".source-card[data-drop-target]").forEach(c => { delete c.dataset.dropTarget; });
+}
+
+function stageOverlayLayout(layout) {
+	const edge = n => n <= 1 ? [{ x: 0, y: 0, w: 100, h: 100 }] : n === 2 ? [{ x: 0, y: 0, w: 50, h: 100 }, { x: 50, y: 0, w: 50, h: 100 }] : (t => [{ x: 0, y: 0, w: t, h: 100 }, { x: t, y: 0, w: t, h: 100 }, { x: 2 * t, y: 0, w: t, h: 100 }])(100 / 3);
+	if (!layout || layout.length < 2 || layout.length > 3) return layout || [];
+	const R = edge(layout.length);
+	const isMode = layout.every((b, i) => Math.abs(b.x - R[i].x) < 1 && Math.abs(b.y - R[i].y) < 1 && Math.abs(b.w - R[i].w) < 1 && Math.abs(b.h - R[i].h) < 1);
+	if (!isMode) return layout;
+	const snap = (window.RawHost && window.RawHost.snapshot && window.RawHost.snapshot()) || null;
+	if (!snap?.program?.session?.live) return layout;   // off air: show the preset as picked (same rule as program.js)
+	const members = snap.members || [];
+	const present = slot => members.some(m => m.slot === slot + 1 && (m.role === "crew" && m.ready || m.role === "guest" && m.admitted));
+	const seen = new Set(layout.map(b => b.slot));
+	const cands = layout.filter(b => present(b.slot)).concat([0, 1, 2].filter(s => !seen.has(s) && present(s)).map(s => ({ id: "auto:" + s, slot: s, cover: true })));
+	if (!cands.length) return layout;
+	const chosen = cands.slice(0, layout.length), R2 = edge(chosen.length);
+	return chosen.map((b, i) => ({ ...b, x: R2[i].x, y: R2[i].y, w: R2[i].w, h: R2[i].h, z: i + 1 }));
+}
+
 function renderLayout() {
 	const scene = getActiveScene();
 	activeSceneTitle.value = scene ? scene.name : "Scene";
@@ -1042,7 +1106,7 @@ function renderLayout() {
 		renderBoxInspector();
 		return;
 	}
-	scene.layout
+	stageOverlayLayout(scene.layout)
 		.slice()
 		.sort((a, b) => (a.z || 0) - (b.z || 0))
 		.forEach(item => {
@@ -2118,6 +2182,7 @@ function openUrl(url, statusText = "Output window opened") {
 function buildOutputFrames() {
 	directorFrame.src = buildDirectorUrl();
 	const programURL = new URL(buildSceneUrl()); programURL.searchParams.set('monitor','1');
+	if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) programURL.searchParams.set('v', String(Date.now()));   // local dev: never show a cached program.html in the monitor
 	document.getElementById('program-frame').src = programURL.href;
 }
 async function startStudio() {
@@ -2290,7 +2355,15 @@ function bindEvents() {
 		event.preventDefault();
 		delete stage.dataset.dropActive;
 		const sourceId = event.dataTransfer.getData("application/x-studio-source");
+		clearDropTargets();
 		if (!sourceId) {
+			return;
+		}
+		const sceneNow = getActiveScene();
+		if (sceneNow && !sceneNow.auto && isModeLayoutShape(sceneNow.layout)) {
+			// UX: a free-floating 40×36 box would silently break the Duo/Triple shape (and un-light the mode
+			// buttons). Inside a mode layout, people are placed by dropping ONTO a tile.
+			setStatus("Drop onto a tile to place someone (or drop on a crew card to swap)", "idle");
 			return;
 		}
 		const rect = stage.getBoundingClientRect();

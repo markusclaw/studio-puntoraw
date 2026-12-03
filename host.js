@@ -23,7 +23,9 @@
  * ====================================================================== */
 const CONFIG = {
 	// "" = local same-machine mode. Set to your deployed Worker for cross-machine.
-	workerUrl: "wss://raw-studio-host.rovelo-ga.workers.dev",
+	// Local dev: room-client.js sets window.RAW_WORKER_URL to ws://127.0.0.1:8787 (wrangler dev) when
+	// the page itself is on localhost, so a local console talks to a local worker, not the prod room.
+	workerUrl: (typeof window !== "undefined" && window.RAW_WORKER_URL) || "wss://raw-studio-host.rovelo-ga.workers.dev",
 };
 
 const HEARTBEAT_MS     = 3000;   // local mode presence announce
@@ -329,7 +331,7 @@ function buildUI() {
 	const statusBar = document.querySelector(".topbar__status");
 	const host = document.createElement("div");
 	host.className = "raw-host-badge";
-	host.innerHTML = `<span class="rh-dot"></span><span class="rh-label">HOST</span>&nbsp;<b class="rh-name">—</b>`;
+	host.innerHTML = `<span class="rh-dot"></span><span class="rh-label">CONTROL</span>&nbsp;<b class="rh-name">—</b>`;   // UX #3: "host" means a co-host everywhere else; the badge is CONTROL
 	const controls = document.createElement("div");
 	controls.className = "raw-host-controls";
 	if (statusBar) {
@@ -416,7 +418,7 @@ function render() {
 	// "You are <name>" + leave
 	const you = document.createElement("span");
 	you.className = "rh-you";
-	you.innerHTML = `You: <b>${escapeHtml(runtime.name)}</b>`;
+	you.innerHTML = `You: <b>${escapeHtml(runtime.name)}</b>` + (amHost() ? ` <span class="rh-you-ctl">· control</span>` : "");   // UX #3: say it once — you ARE the controller
 	c.appendChild(you);
 
 	if (role === "guest") {
@@ -427,14 +429,14 @@ function render() {
 	} else if (amHost()) {
 		const others = presentCrew().filter(m => m.id !== runtime.clientId && m.ready);   // audit 5: only offer to pass control to a ready crew member (the worker rejects an unready target anyway)
 		const sel = document.createElement("select");
-		sel.innerHTML = `<option value="">Pass host…</option>` +
+		sel.innerHTML = `<option value="">Pass control…</option>` +
 			others.map(m => `<option value="${escapeHtml(m.id)}">→ ${escapeHtml(m.name)}</option>`).join("");
 		sel.disabled = others.length === 0;
 		sel.addEventListener("change", () => {
 			if (!sel.value) return;
 			// audit 4.8: passing control is a show-breaker — confirm, and name who gets it.
 			const who = (sel.options[sel.selectedIndex]?.text || "that host").replace(/^→\s*/, "");
-			if (confirm(`Pass host control to ${who}? You will no longer control the program.`)) passHostTo(sel.value);
+			if (confirm(`Pass control to ${who}? You will no longer control the program.`)) passHostTo(sel.value);
 			sel.value = "";
 		});
 		c.appendChild(sel);

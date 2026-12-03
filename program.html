@@ -10,13 +10,25 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0c0b0a;col
 }
 #program{position:absolute;inset:0}
 .tile{position:absolute;overflow:hidden;background:#141312}
-.tile iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.tile iframe{position:absolute;inset:0;width:100%;height:100%;border:0;z-index:1}   /* always above the waiting layers */
 .name{position:absolute;bottom:8px;left:10px;background:#111b;padding:3px 7px;font-size:clamp(10px,1.2vw,24px);z-index:2}
 /* Waiting state: light animated static behind the label. A live feed's iframe sits ABOVE
    .waiting in the tile, so the static only ever shows when there is genuinely no feed. */
-.waiting{position:absolute;inset:0;display:grid;place-items:center;color:#8f877b;letter-spacing:.2em;overflow:hidden}
-.waiting::before{content:"";position:absolute;inset:-40%;background-image:var(--noise);opacity:.05;
-  animation:snow .5s steps(3) infinite;pointer-events:none}
+.waiting{position:absolute;inset:0;z-index:0;display:grid;place-items:center;color:#e6e0d4;letter-spacing:.2em;overflow:hidden;background:#101010;font-size:clamp(11px,1.1vw,22px)}
+/* 2026-12-03: broadcast snow — a pre-rendered grain canvas (program.js) blitted at ~20 fps, scaled up
+   pixelated, under scanlines, a vignette and a slow rolling hum bar; the label sits on a chip above it. */
+.tile.has-frame .waiting{display:none}
+.waiting .snow{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;opacity:.85;filter:contrast(1.15) brightness(.8)}
+.waiting::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
+  background:
+    repeating-linear-gradient(0deg,rgba(0,0,0,.34) 0 2px,transparent 2px 4px),
+    radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.6) 100%)}
+/* hum bar: its own element, travels from fully above to fully below the tile before it resets — no visible wrap */
+.waiting::before{content:"";position:absolute;left:0;right:0;top:0;height:18%;z-index:1;pointer-events:none;
+  background:linear-gradient(180deg,transparent 0%,rgba(0,0,0,.28) 35%,rgba(255,255,255,.025) 50%,rgba(0,0,0,.28) 65%,transparent 100%);
+  animation:humbar 9s linear infinite}
+.waiting .wtxt{position:relative;z-index:2;padding:.45em .9em;background:rgba(12,11,10,.78);border:1px solid rgba(255,255,255,.1);border-radius:4px;text-shadow:0 1px 2px #000}
+@keyframes humbar{0%{transform:translateY(-100%)}100%{transform:translateY(560%)}}
 @keyframes snow{0%{transform:translate(0,0)}33%{transform:translate(-5%,3%)}66%{transform:translate(4%,-4%)}100%{transform:translate(-3%,-2%)}}
 /* Standby: a branded full-feed takeover that sits above every tile AND the logo. */
 #standby{position:absolute;inset:0;z-index:9999;display:flex;flex-direction:column;background:#0b0a09}

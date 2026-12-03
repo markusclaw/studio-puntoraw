@@ -51,12 +51,16 @@
        const f=strip.querySelector('input');if(document.activeElement!==f)f.value=mix.gain;f.disabled=!can;const b=strip.querySelector('button');b.disabled=!can;b.classList.toggle('on',mix.muted);b.setAttribute('aria-pressed',String(mix.muted));
        const member=snapshot.members.find(m=>m.slot===+slot),src=member&&window.studioApp?.state.sources.get(member.streamID);
        // audit 4.2: the strip shows the same canonical seat state as the card/tile/pill.
-       const seat=window.RawSeat&&window.RawSeat.compute({present:!!member,reconnecting:src?.disconnected,cam:src?!src.videoMuted:false,live:!!(src&&!src.disconnected&&!src.videoMuted)});
+       let seat=window.RawSeat&&window.RawSeat.compute({present:!!member,reconnecting:src?.disconnected,cam:src?!src.videoMuted:false,live:!!(src&&!src.disconnected&&!src.videoMuted)});
+       // UX #2: for MY seat the publisher is the truth (it knows whether the camera is up); the director's view of me lags it.
+       const me=window.RawHost?.state?.().clientId, hc=window.RawHostCam;
+       if(member&&me&&member.id===me&&hc&&window.RawSeat){ if(hc.state==='off')seat=window.RawSeat.states.nocam; else if(hc.state==='connecting')seat=window.RawSeat.states.connecting; else if(hc.camOff)seat=window.RawSeat.states.nocam; }
        strip.querySelector('.raw-strip__state').textContent=master?'Program':mix.muted?'Muted':(seat?seat.short:(src&&!src.disconnected?'LIVE':'ABSENT'));
        strip.querySelector('.raw-vu__fill').style.height=(master?programLevel():Math.min(100,src?.loudness||0))+'%';
      }
    }
    window.addEventListener('raw-room-state',e=>{snapshot=e.detail;render();});
+   window.addEventListener('raw-hostcam-state',()=>{if(snapshot)render();});   // UX #2: my own feed state changed → redraw my strip. Direct listener: NEVER re-dispatch raw-room-state (hostcam auto-starts on it → infinite loop, found 2026-12-03)
    setInterval(render,1000);render();
  }
  document.readyState==='loading'?document.addEventListener('DOMContentLoaded',ready):ready();

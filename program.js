@@ -86,7 +86,7 @@
  // had neither flag. solo=1 is kept because it is the documented single-guest form.
  // Rebuilding is also how a frozen/stale connection is recovered, since the streamID never changes.
  function mountView(tile,box,streamID){
-   tile.frame?.remove();
+   tile.frame?.remove();tile.el.classList.remove('has-frame');   // waiting layer visible again until the new iframe has loaded
    tile.streamID=streamID;tile.connected=false;tile.mountAt=Date.now();
    tile.frames=-1;tile.framesAt=Date.now();tile.remountAt=Date.now();
    tile.volAt=0;tile.lastGain=null;tile.lastMuted=null;   // audit 2.6: reset the volume cache so the new iframe is (re)addressed on load
@@ -103,7 +103,7 @@
    // keeps full bitrate and audio.
    if(monitor){q.set('videobitrate','500');q.set('noaudio','');}
    const f=document.createElement('iframe');f.title=tile.name.textContent;f.allow='autoplay';f.src='https://vdo.ninja/?'+q;
-   tile.frame=f;f.addEventListener('load',()=>volume(tile));tile.el.insertBefore(f,tile.name);
+   tile.frame=f;f.addEventListener('load',()=>{volume(tile);if(tile.frame===f)tile.el.classList.add('has-frame');});   // once loaded, VDO owns the tile (its own camera-off poster etc.): hide the snow/chip underneathtile.el.insertBefore(f,tile.name);
  }
  function memberPresent(streamID){
    return !!snapshot?.members.find(m=>m.streamID===streamID&&(m.role==='crew'&&m.ready||m.role==='guest'&&m.admitted));
@@ -118,16 +118,63 @@
        else if(v&&typeof v==='object')scan(v);}};
    scan(stats);return n;
  }
+ // Broadcast snow for empty tiles (2026-12-03). Ten random-grain frames are rendered ONCE at 240×135,
+ // then blitted at ~20 fps with a small horizontal jitter — a drawImage per empty tile, no per-frame
+ // Math.random (the old 57k-random/66ms grain was a documented perf cost). The loop runs only while
+ // at least one tile has no feed and stops by itself; reduced-motion gets a single still frame.
+ const NOISE={W:480,H:270,frames:[],timer:null,still:matchMedia('(prefers-reduced-motion: reduce)').matches};
+ function snowFrames(){ if(NOISE.frames.length)return NOISE.frames;
+   for(let f=0;f<24;f++){const c=document.createElement('canvas');c.width=NOISE.W;c.height=NOISE.H;const x=c.getContext('2d');const img=x.createImageData(NOISE.W,NOISE.H),d=img.data;
+     for(let i=0;i<d.length;i+=4){const v=Math.random();const g=v<0.62?v*45:v<0.9?45+(v-0.62)*250:120+(v-0.9)*900;d[i]=d[i+1]=d[i+2]=g|0;d[i+3]=255;}   // darker: ~60% near-black, a dim grey crawl, sparse bright specks
+     x.putImageData(img,0,0);NOISE.frames.push(c);} return NOISE.frames; }
+ function snowTick(){ NOISE.timer=null; const fr=snowFrames(); let any=false;
+   for(const t of tiles.values()){ if(t.frame||!t.noise||!t.el.isConnected)continue; any=true;
+     // 24 frames × 4 orientations × random offset = no visible loop; never the same frame twice in a row.
+     let i=(Math.random()*fr.length)|0; if(i===t.snowLast)i=(i+1)%fr.length; t.snowLast=i;
+     const ctx=t.noise.getContext('2d');
+     const blit=(f,alpha)=>{ const sx=Math.random()<0.5?-1:1,sy=Math.random()<0.5?-1:1,dx=((Math.random()*41)|0)-20,dy=((Math.random()*21)|0)-10;
+       ctx.globalAlpha=alpha; ctx.setTransform(sx,0,0,sy,sx<0?NOISE.W:0,sy<0?NOISE.H:0);
+       ctx.drawImage(f,dx,dy); ctx.drawImage(f,dx<=0?NOISE.W+dx:dx-NOISE.W,dy); ctx.drawImage(f,dx,dy<=0?NOISE.H+dy:dy-NOISE.H); ctx.drawImage(f,dx<=0?NOISE.W+dx:dx-NOISE.W,dy<=0?NOISE.H+dy:dy-NOISE.H); };
+     blit(fr[i],1); blit(fr[(i+7+((Math.random()*9)|0))%fr.length],0.45);   // two frames cross-faded: continuous shimmer instead of stepped flips
+     ctx.globalAlpha=1; ctx.setTransform(1,0,0,1,0,0);
+     if(NOISE.still)t.snowDrawn=true; }
+   if(any&&!NOISE.still){ NOISE.timer=true; requestAnimationFrame(snowFrame); } }
+ // rAF-driven ticker with a time budget (~21 fps) — no setTimeout stutter, pauses in background tabs.
+ function snowFrame(ts){ if(!NOISE.timer)return; if(ts-(NOISE.last||0)>=46){NOISE.last=ts;NOISE.timer=null;snowTick();return;} requestAnimationFrame(snowFrame); }
+ function snowKick(){ if(NOISE.timer)return; if(NOISE.still){ for(const t of tiles.values())if(!t.frame&&t.noise&&!t.snowDrawn){snowTick();break;} return; } snowTick(); }
+ // UX #1 (2026-12-03): the stage shows WHO IS HERE. A Duo/Triple preset decides how people are arranged
+ // once enough of them are present; it never puts an empty "WAITING FOR…" seat on air while a live
+ // host sits off-stage. One present host → full frame; two → duo; three → triple. The operator's box
+ // order wins, then any other present host seat fills in. Spotlight (one box) and custom layouts
+ // (grid/pip/manual) are left exactly as laid out. If nobody is present the seats show as placeholders.
+ function edgeRects(n){ if(n<=1)return[{x:0,y:0,w:100,h:100}]; if(n===2)return[{x:0,y:0,w:50,h:100},{x:50,y:0,w:50,h:100}]; const t=100/3;return[{x:0,y:0,w:t,h:100},{x:t,y:0,w:t,h:100},{x:2*t,y:0,w:t,h:100}]; }
+ function isModeLayout(layout){ if(!layout||layout.length<2||layout.length>3)return false; const R=edgeRects(layout.length); return layout.every((b,i)=>Math.abs(b.x-R[i].x)<1&&Math.abs(b.y-R[i].y)<1&&Math.abs(b.w-R[i].w)<1&&Math.abs(b.h-R[i].h)<1); }
+ function slotPresent(slot){   // slot = 0-based box.slot; a tile still inside its drop grace counts as present so a blip never re-flows the stage
+   if(snapshot.members.some(m=>m.slot===slot+1&&(m.role==='crew'&&m.ready||m.role==='guest'&&m.admitted)))return true;
+   const t=tiles.get(slot); return !!(t&&t.frame&&t.dropTimer);
+ }
+ function effectiveLayout(scene){
+   const layout=scene?.layout||[]; if(!isModeLayout(layout))return layout;
+   // Off air the preset is shown exactly as picked (empty seats get the snow) so the operator can see
+   // the layout; the presence collapse only kicks in once the session is LIVE, where an empty seat on
+   // air is the real problem.
+   if(!snapshot.program.session?.live)return layout;
+   const n=layout.length, seen=new Set(layout.map(b=>b.slot));
+   const cands=layout.filter(b=>slotPresent(b.slot)).concat([0,1,2].filter(s=>!seen.has(s)&&slotPresent(s)).map(s=>({id:'auto:'+s,slot:s,cover:true})));
+   if(!cands.length)return layout;
+   const chosen=cands.slice(0,n),R=edgeRects(chosen.length);
+   return chosen.map((b,i)=>({...b,x:R[i].x,y:R[i].y,w:R[i].w,h:R[i].h,z:i+1}));
+ }
  function render(){
    if(!snapshot)return;
    const program=snapshot.program,scene=program.scenes.find(s=>s.id===program.activeSceneId),keep=new Set();
    document.body.style.background=program.brand.background;
    const seenSlots=new Set();
-   for(const box of scene?.layout||[]){
+   for(const box of effectiveLayout(scene)){
      // N9: key by slot (stable across mode switches), but a SECOND box for the same slot (manual
      // add/drag) falls back to its box.id so it renders as its own tile instead of collapsing.
      const key=seenSlots.has(box.slot)?'box:'+box.id:box.slot;seenSlots.add(box.slot);keep.add(key);let tile=tiles.get(key);   // audit 1.5: key tiles by SLOT (stable) not box.id (regenerated on every layout switch) so mode changes restyle in place instead of remounting the VDO iframe
-     if(!tile){const el=document.createElement('div');el.className='tile';const wait=document.createElement('div');wait.className='waiting';const name=document.createElement('div');name.className='name';el.append(wait,name);container.appendChild(el);tile={el,wait,name,frame:null,streamID:null};tiles.set(key,tile);}
+     if(!tile){const el=document.createElement('div');el.className='tile';const wait=document.createElement('div');wait.className='waiting';const noise=document.createElement('canvas');noise.className='snow';noise.width=NOISE.W;noise.height=NOISE.H;const wtxt=document.createElement('span');wtxt.className='wtxt';wait.append(noise,wtxt);const name=document.createElement('div');name.className='name';el.append(wait,name);container.appendChild(el);tile={el,wait,wtxt,noise,name,frame:null,streamID:null};tiles.set(key,tile);}
      tile.slot=box.slot+1;tile.box=box;
      Object.assign(tile.el.style,{left:box.x+'%',top:box.y+'%',width:box.w+'%',height:box.h+'%',zIndex:box.z,borderRadius:program.brand.radius+'px'});
      const member=snapshot.members.find(m=>m.slot===tile.slot&&(m.role==='crew'&&m.ready||m.role==='guest'&&m.admitted));
@@ -136,16 +183,17 @@
      if(streamID){
        if(tile.dropTimer){clearTimeout(tile.dropTimer);tile.dropTimer=null;}
        if(tile.streamID!==streamID) mountView(tile,box,streamID);
-       tile.wait.textContent='CONNECTING';   // audit 4.2: shared vocabulary
+       tile.wtxt.textContent='CONNECTING';   // audit 4.2: shared vocabulary
      } else {
        // presence blip: keep the live iframe through a short grace so a reconnecting host doesn't black out on air; same seat returns with the same streamID (seamless). Sustained absence tears it down.
        if(tile.frame && !tile.dropTimer){
-         tile.dropTimer=setTimeout(()=>{tile.frame?.remove();tile.frame=null;tile.streamID=null;tile.dropTimer=null;tile.wait.textContent='WAITING FOR '+tile.name.textContent.toUpperCase();},DROP_GRACE_MS);
-       } else if(!tile.frame){ tile.streamID=null;tile.wait.textContent='WAITING FOR '+tile.name.textContent.toUpperCase(); }
+         tile.dropTimer=setTimeout(()=>{tile.frame?.remove();tile.frame=null;tile.el.classList.remove('has-frame');tile.streamID=null;tile.dropTimer=null;tile.wtxt.textContent='NO CONNECTION';snowKick();},DROP_GRACE_MS);
+       } else if(!tile.frame){ tile.streamID=null;tile.wtxt.textContent='NO CONNECTION'; }
      }
      volume(tile);
    }
    for(const [key,tile] of tiles)if(!keep.has(key)){if(tile.dropTimer)clearTimeout(tile.dropTimer);tile.el.remove();tiles.delete(key);}
+   snowKick();
    const holdVisible=program.standby||!!fatalMsg||(interrupted&&monitor);   // audit 1.1: OBS (!monitor) shows the hold only for a real standby/fatal, never a transient control blip
    standby.hidden=!holdVisible;message.textContent=fatalMsg||(program.standby?'Be right back':'Studio connection interrupted');document.getElementById('logo').hidden=!program.logo;
    // feature: show the session/episode metadata on the standby screen ("S2 · E14 · Title")
@@ -173,7 +221,7 @@
        const reason=stalled?'stalled':'no-first-frame';
        tile.remountCount=(tile.remountCount||0)+1;
        console.info('[program] remount',tile.streamID,reason,'#'+tile.remountCount);
-       tile.wait.textContent=stalled?'RECONNECTING':'NO CAMERA';   // audit 4.2: shared vocabulary
+       tile.wtxt.textContent=stalled?'RECONNECTING':'NO CAMERA';   // audit 4.2: shared vocabulary
        mountView(tile,tile.box,tile.streamID);
      }
    }

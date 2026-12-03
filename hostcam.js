@@ -11,7 +11,7 @@
   // state-report event names are undocumented) and broadcast so the desk/cards/toolbar stay in sync.
   let micMuted=false,camOff=false,monMuted=sessionStorage.getItem('raw.host.monmute')==='1';
   function post(msg){try{frame&&frame.contentWindow&&frame.contentWindow.postMessage(msg,'https://vdo.ninja');}catch(e){}}
-  function emitState(){try{window.dispatchEvent(new CustomEvent('raw-hostcam-state',{detail:{publishing:!!frame,micMuted,camOff,monMuted}}));}catch(e){}sync();}
+  function emitState(){window.RawHostCam={state,micMuted,camOff,monMuted};try{window.dispatchEvent(new CustomEvent('raw-hostcam-state',{detail:{state,publishing:!!frame,micMuted,camOff,monMuted}}));}catch(e){}sync();}   // UX #2: `state` (off|connecting|live) is the single truth for YOUR feed; the desk strip listens to this event
   function setMic(on){if(!frame)return;post({mic:!!on});micMuted=!on;emitState();}
   function setCamera(on){if(!frame)return;post({camera:!!on});camOff=!on;emitState();}
   function setMonitor(muted){monMuted=!!muted;try{sessionStorage.setItem('raw.host.monmute',monMuted?'1':'0');}catch(e){}if(frame)post({mute:monMuted});emitState();}
