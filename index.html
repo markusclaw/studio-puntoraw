@@ -589,6 +589,26 @@
 		})();
 		</script>
 
+		<!-- ── Stage fit (2026-12-03): size the 16:9 stage from its actual slot, not from a 100vh budget.
+		     Every row added to the top (session, output, room) and every change to the desk's height used
+		     to need a new magic number; on a 13" MacBook the sum was wrong and the stage overlapped the
+		     toolbar and desk. Now a ResizeObserver measures the slot and the stage is the largest 16:9
+		     box that fits. ── -->
+		<script>
+		(function(){
+			const shell=document.querySelector('.program-panel .stage-shell'), stage=document.getElementById('stage'); if(!shell||!stage||!('ResizeObserver' in window)) return;
+			function fit(){
+				const cs=getComputedStyle(shell);
+				const w=shell.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+				const h=shell.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);
+				if(w<=0||h<=0) return;
+				const fitW=Math.floor(Math.min(w, h*16/9));
+				stage.style.setProperty('--stage-w', fitW+'px');
+			}
+			new ResizeObserver(fit).observe(shell); window.addEventListener('resize',fit); fit();
+		})();
+		</script>
+
 		<!-- ── Tally + session clock in the header (hardware register, 2026-12-03) ── -->
 		<script>
 		(function(){

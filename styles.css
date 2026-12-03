@@ -3117,3 +3117,12 @@ body[data-program-standby="true"] .raw-onair-standby{display:flex}
 #transcript-toggle:hover,#transcript-download:hover{color:#fff;background:linear-gradient(180deg,#34373d,#262a2e)}
 #transcript-toggle.button--danger-soft{color:#1a0806;text-shadow:0 1px 0 rgba(255,255,255,.25);background:linear-gradient(180deg,#ff6a5c,#c9382b);border-color:#5e1a13;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 0 8px rgba(224,72,59,.45)}
 
+/* ============================================================
+   STAGE FIT (2026-12-03) — overrides every earlier 100vh-budget
+   rule. --stage-w is set by the ResizeObserver in index.html.
+   ============================================================ */
+@media (min-width:901px){
+  .program-panel .stage-shell{display:flex!important;align-items:center;justify-content:center;min-height:0;min-width:0;overflow:hidden}
+  .program-panel .stage-aspect{width:var(--stage-w,100%)!important;max-width:100%!important;height:auto!important;aspect-ratio:16/9;flex:0 0 auto}
+}
+
