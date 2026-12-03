@@ -2609,7 +2609,7 @@ body[data-transcript="on"] .raw-tr-live{display:inline-block}
      height:100% + max-width let the box become e.g. 1.46:1 on 1024x768. The width budget subtracts
      the topbar (~56), toolbar (~58) and the control desk (~310) from the viewport height. */
   .program-panel .stage-aspect{
-    width:min(100%, calc((100vh - 56px - 58px - 310px) * 16 / 9))!important; height:auto!important;
+    width:min(100%, calc((100vh - 56px - 44px - 58px - 310px) * 16 / 9))!important; height:auto!important;   /* N7: + the session bar row (~44) */
     max-width:100%!important;
     margin-inline:auto;
   }

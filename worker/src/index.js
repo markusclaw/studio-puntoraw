@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { HOSTS, LEASE_MS, PRESENCE_MS, initialProgram, sanitizeProgram, controller, nextBadgeHolder, resolveJoinRole, makeSecrets, socketAuthed } from './model.js';
+import { HOSTS, LEASE_MS, PRESENCE_MS, initialProgram, sanitizeProgram, controller, nextBadgeHolder, resolveJoinRole, makeSecrets, socketAuthed, resolveSeatClaim } from './model.js';
 
 const ALARM_MS = 10000; // reconcile/presence cadence. Presence 30s, lease 20s tolerate this; 10s ~halves alarm-driven DO requests vs 5s.
 
@@ -110,10 +110,17 @@ export class RawStudioRoom extends DurableObject {
     if(role==='crew' && (!this.env.CREW_CODE || m.code!==this.env.CREW_CODE)) return this.error(ws,'auth','Enter the private host code to reserve this seat.');
     await this.reconcile();
     const existing=this.attachments(ws).find(a=>a.id===m.id);
-    const reservation=host && this.seats[host.seat];
-    if(reservation && reservation.until>Date.now() && (reservation.id!==m.id || reservation.token!==m.token)) return this.error(ws,'occupied',host.name+' is already reserved. Leave on the other device or wait 30 seconds after disconnecting.');
     if(existing && (existing.token!==m.token || existing.seat!==(host?.seat||'') || existing.role!==role)) return this.error(ws,'identity','Session identity is already in use');
-    if(host && this.attachments(ws).some(a=>a.seat===host.seat && a.role==='crew' && a.id!==m.id)) return this.error(ws,'occupied',host.name+' is already connected. Leave on the other device before switching.');
+    const reservation=host && this.seats[host.seat];
+    const reserved = !!(reservation && reservation.until>Date.now() && (reservation.id!==m.id || reservation.token!==m.token));
+    const rivals = host ? this.attachments(ws).filter(a=>a.seat===host.seat && a.role==='crew' && a.id!==m.id) : [];
+    // Seat takeover: a code-holder moving devices can claim their own seat here (decision in model.js,
+    // unit-tested). Without takeover, an occupied seat still returns the guard so an accidental
+    // double-join is prevented — but now the error invites taking over rather than only telling you to
+    // leave the other device.
+    const claim = resolveSeatClaim({ reserved, hasRivals: rivals.length>0, takeover: !!m.takeover });
+    if(claim==='blocked') return this.error(ws,'occupied',host.name+' is active on another device.');
+    if(claim==='evict') for(const r of rivals){ r.ws.serializeAttachment({...r.ws.deserializeAttachment(),closed:true}); this.send(r.ws,{type:'replaced'}); try{r.ws.close(4001,'Seat taken over on another device');}catch{} }   // disconnect the incumbent so this device takes the seat; the persisted reservation is overwritten below
     if(role==='guest' && !existing && this.members().filter(a=>a.role==='guest').length>=16) return this.error(ws,'full','The guest room is full.');
     let saved=role==='guest'?this.guests[m.id]:null;
     if(saved && saved.token!==m.token) return this.error(ws,'identity','Invalid guest session');

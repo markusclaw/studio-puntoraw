@@ -24,7 +24,7 @@
           this.snapshot=m;this.leaseUntil=Date.now()+Math.max(0,(m.badge.expiresAt||0)-m.serverTime);this.emit('state',m);
         } else if(m.type==='pong') {this.leaseUntil=Date.now()+Math.max(0,(m.expiresAt||0)-m.serverTime);this.lastPong=Date.now();}
         else if(m.type==='replaced')this.fail('This seat was opened in another tab. This tab has stopped publishing.');
-        else if(m.type==='error'){if(!this.joined)this.fail(m.message);else this.emit('error',m);}
+        else if(m.type==='error'){if(!this.joined)this.fail(m.message,m.code);else this.emit('error',m);}   // carry the code so the greenroom can offer a seat takeover on 'occupied'
       });
       ws.addEventListener('close',()=>{clearTimeout(timeout);if(ws!==this.socket)return;this.joined=false;this.leaseUntil=0;this.lastPong=0;clearInterval(this.timer);this.emit('offline');if(!this.stopped){this.retry=setTimeout(()=>this.connect(),this.delay);this.delay=Math.min(this.delay*2,8000);}});
       ws.addEventListener('error',()=>ws.close());
@@ -32,7 +32,7 @@
     ping(){if(this.lastPong && Date.now()-this.lastPong>15000){this.lastPong=0;this.socket?.close();return;}this.send({type:'ping'});if(!this.lastPong)this.lastPong=Date.now();}
     canControl(){return this.joined && Date.now()<this.leaseUntil && this.snapshot?.badge.hostId===this.identity.id && this.member?.role==='crew' && this.member?.ready;}
     send(message){if(this.socket?.readyState!==WebSocket.OPEN)return false;this.socket.send(JSON.stringify({...message,term:this.snapshot?.badge.term}));return true;}
-    fail(message){this.stopped=true;this.joined=false;this.leaseUntil=0;clearTimeout(this.retry);clearInterval(this.timer);this.socket?.close();this.emit('fatal',message);}
+    fail(message,code){this.failCode=code||'';this.stopped=true;this.joined=false;this.leaseUntil=0;clearTimeout(this.retry);clearInterval(this.timer);this.socket?.close();this.emit('fatal',message);}
     close(leave=false){if(leave)this.send({type:'leave'});this.stopped=true;this.joined=false;this.leaseUntil=0;clearTimeout(this.retry);clearInterval(this.timer);this.socket?.close();}
   };
 })();

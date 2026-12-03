@@ -1,0 +1,2256 @@
+From 0dd46380a1515758026d0dc43ff0dce31de1279d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Sep 2026 00:25:33 -0700
+Subject: [PATCH] Member authoring: self-publish editor, Claude polish with
+ diff review, series, Listen mode
+
+- Migration 003: author_id, is_anonymous, author_bio, experienced_on, series_id,
+  part_number, status (draft/published), updated_at trigger, author RLS;
+  retires the unused submissions queue from 002
+- /submit editor: details, anonymous toggle, bio, date, series/part picker,
+  "Polish with the assistant" -> word-level diff + notes, accept/keep original,
+  save draft / publish
+- /api/format: server route calling the Claude API with a readability-only
+  prompt; requires a signed-in member (Supabase JWT)
+- /me: drafts and published testimonies grouped by series; publish/unpublish,
+  edit, delete, add next part
+- /testimony/[id]/edit and an owner-only edit bar on the detail page
+- Detail page: series navigation (Part 1 -> Part 2), anonymous display,
+  author bio, "happened on" date, Read/Listen toggle using browser speech
+  synthesis with paragraph highlighting and click-to-start
+- .env.example now tracked; ESLint ignores .open-next; README updated
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FFT2AmH26Yp9coqzNSwZBH
+---
+ .env.example                                 |   7 +
+ .gitignore                                   |   1 +
+ README.md                                    |  35 +-
+ app/about/page.tsx                           |  23 +-
+ app/api/format/route.ts                      | 126 +++++
+ app/me/page.tsx                              |  19 +
+ app/page.tsx                                 |   9 +-
+ app/submit/page.tsx                          |  22 +-
+ app/testimony/[id]/edit/page.tsx             |  17 +
+ app/testimony/[id]/page.tsx                  |  56 ++-
+ components/AuthNav.tsx                       |   4 +-
+ components/EditEntry.tsx                     |  36 ++
+ components/MyTestimonies.tsx                 | 133 ++++++
+ components/OwnerBar.tsx                      |  24 +
+ components/SeriesNav.tsx                     |  49 ++
+ components/SiteFooter.tsx                    |   2 +-
+ components/SiteHeader.tsx                    |   2 +-
+ components/SubmitEntry.tsx                   |  45 ++
+ components/SubmitForm.tsx                    | 182 --------
+ components/TestimonyBody.tsx                 | 196 ++++++++
+ components/TestimonyCard.tsx                 |   5 +-
+ components/TestimonyEditor.tsx               | 468 +++++++++++++++++++
+ eslint.config.mjs                            |   2 +
+ lib/diff.ts                                  |  65 +++
+ lib/queries.ts                               |  46 +-
+ lib/types.ts                                 |  43 +-
+ supabase/migrations/002_submissions.sql      |  70 ---
+ supabase/migrations/003_member_authoring.sql |  92 ++++
+ 28 files changed, 1450 insertions(+), 329 deletions(-)
+ create mode 100644 .env.example
+ create mode 100644 app/api/format/route.ts
+ create mode 100644 app/me/page.tsx
+ create mode 100644 app/testimony/[id]/edit/page.tsx
+ create mode 100644 components/EditEntry.tsx
+ create mode 100644 components/MyTestimonies.tsx
+ create mode 100644 components/OwnerBar.tsx
+ create mode 100644 components/SeriesNav.tsx
+ create mode 100644 components/SubmitEntry.tsx
+ delete mode 100644 components/SubmitForm.tsx
+ create mode 100644 components/TestimonyBody.tsx
+ create mode 100644 components/TestimonyEditor.tsx
+ create mode 100644 lib/diff.ts
+ delete mode 100644 supabase/migrations/002_submissions.sql
+ create mode 100644 supabase/migrations/003_member_authoring.sql
+
+diff --git a/.env.example b/.env.example
+new file mode 100644
+index 0000000..469070d
+--- /dev/null
++++ b/.env.example
+@@ -0,0 +1,7 @@
++# Copy to .env.local for local dev. Set the same two vars in Cloudflare Pages → Settings → Environment variables.
++NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
++NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-public-key
++
++# Formatting assistant (server-only secret — set in Cloudflare as a Secret, never NEXT_PUBLIC_)
++ANTHROPIC_API_KEY=
++# ANTHROPIC_MODEL=claude-sonnet-4-5
+diff --git a/.gitignore b/.gitignore
+index ae7301b..35be094 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -32,6 +32,7 @@ yarn-error.log*
+ 
+ # env files (can opt-in for committing if needed)
+ .env*
++!.env.example
+ 
+ # vercel
+ .vercel
+diff --git a/README.md b/README.md
+index 35638cd..eaee852 100644
+--- a/README.md
++++ b/README.md
+@@ -12,12 +12,20 @@ A curated archive of first-hand testimonies of the supernatural — heaven, hell
+ 
+ 1. Create a Supabase project and run the migrations in order from the SQL Editor:
+    - `supabase/migrations/001_initial_schema.sql` — tables, RLS, indexes, seed rows
+-   - `supabase/migrations/002_submissions.sql` — the member submission queue
+-2. Copy `.env.example` to `.env.local` and fill in the URL and anon key from *Project Settings → API*.
++   - `supabase/migrations/003_member_authoring.sql` — author fields, series, draft/published status, RLS for self-publishing
++2. Copy `.env.example` to `.env.local` and fill in the URL and anon key from *Project Settings → API*. Add an `ANTHROPIC_API_KEY` to enable the formatting assistant (the site works without it; the button just reports it isn't configured).
+ 3. `npm install && npm run dev`, then open http://localhost:3000.
+ 
+ Optional: set `NEXT_PUBLIC_SITE_URL` to the production origin so Open Graph URLs resolve correctly.
+ 
++## Deploying to Cloudflare
++
++The app runs on Cloudflare Workers via the OpenNext adapter (`wrangler.jsonc`, `open-next.config.ts`). In a Git-connected Worker:
++
++- Build command: `npm run build:cf` · Deploy command: `npx wrangler deploy`
++- Build variables: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (and optionally `NEXT_PUBLIC_SITE_URL`)
++- Runtime secret (Settings → Variables and Secrets, type *Secret*): `ANTHROPIC_API_KEY`
++
+ ## How it's organized
+ 
+ | Path | What it is |
+@@ -25,27 +33,30 @@ Optional: set `NEXT_PUBLIC_SITE_URL` to the production origin so Open Graph URLs
+ | `app/page.tsx` | Homepage — hero, latest entries, collections, submission CTA |
+ | `app/archive/` | Server-rendered list + client-side search, category filter, and sort (`?category=slug&q=term`) |
+ | `app/testimony/[id]/` | Testimony detail: click-to-play video, written account, comments, related entries, OG + JSON-LD metadata |
+-| `app/submit/` | Member submission form → `submissions` table (pending review) |
++| `app/submit/` | The editor: write, polish with the assistant (diff review), save draft, publish; `?series=<id>` adds the next part |
++| `app/testimony/[id]/edit/` | Same editor, prefilled, for the author |
++| `app/me/` | The member's drafts and published testimonies, grouped by series: publish/unpublish, edit, delete, add part |
++| `app/api/format/` | Server route calling the Claude API with a strict "readability only" prompt; requires a signed-in member |
+ | `app/about/` | Mission, collections, curation policy |
+ | `app/auth/` | Sign in / sign up (with display name) / password reset |
+ | `components/` | UI: cards, header/footer, comments, video facade, forms |
+ | `lib/categories.ts` | The fixed taxonomy (slug ↔ name); add a category here and it appears everywhere |
+ | `lib/queries.ts` | All server-side reads from Supabase |
+ | `lib/youtube.ts` | Parses every YouTube URL shape into an id / embed / thumbnail |
++| `lib/diff.ts` | Word-level diff used to show exactly what the assistant changed |
++| `components/TestimonyBody.tsx` | Read / Listen toggle — browser speech synthesis with paragraph highlighting |
+ 
+-## Editorial workflow
++## How publishing works
+ 
+-Members submit via `/submit`. Review rows in the Supabase dashboard (`submissions`, status `pending`). To publish one:
++Members write at `/submit`. The content goes through an optional **Polish** pass: the server sends it to Claude with a prompt that only permits grammar, punctuation, and paragraph fixes — no rewording, no additions — and returns the edited text plus a few notes. The editor shows a word-level diff; the author accepts the polished version or keeps their original. Nothing is applied without approval.
+ 
+-```sql
+-select public.publish_submission('<submission-id>');
+-```
++A testimony is saved as a **draft** (private, visible only to its author) or **published** (live immediately). Long testimonies can be split into a **series**: every part shares a `series_id` and has a `part_number`; the detail page shows Part 1 → Part 2 navigation. Authors can publish anonymously; their account is still linked so they can edit later, but no name is shown.
+ 
+-That copies it into `testimonies` (auto-generating a description from the transcript) and marks it approved. Edit the published row afterwards as needed. To add a testimony directly, insert into `testimonies` from the dashboard.
++Moderation is by hand for now: any row can be flipped to `draft` (hidden) or deleted from the Supabase dashboard. The `status` column is there so an approval step can be added later without a migration.
+ 
+ ## Roadmap
+ 
+-- Claude-assisted formatting: a route handler that takes a raw transcript from `submissions` and returns a cleaned, paragraphed version for the reviewer to accept before publishing
+-- Moderation UI (approve / edit / reject) inside the site instead of the Supabase dashboard
+-- User profiles and per-user submission history
++- Stored, high-quality audio (hosted TTS → Supabase Storage) as an upgrade over browser voices
++- Report button + admin moderation view inside the site
++- Public author pages (`/author/<id>`) listing a member's published testimonies
+ - Realtime comment updates (the `comments` table is ready for `supabase_realtime`)
+diff --git a/app/about/page.tsx b/app/about/page.tsx
+index 33c560f..abd746c 100644
+--- a/app/about/page.tsx
++++ b/app/about/page.tsx
+@@ -50,17 +50,24 @@ export default function AboutPage() {
+ 
+       <div className="hairline my-14" />
+ 
+-      <h2 className="font-display text-3xl text-parchment-50">How testimonies are chosen</h2>
++      <h2 className="font-display text-3xl text-parchment-50">How testimonies get here</h2>
+       <div className="mt-4 space-y-4 leading-relaxed text-parchment-300">
+         <p>
+-          We are curators, not judges. We cannot verify what happened to someone on the other side of
+-          death, and we don&apos;t pretend to. What we do look for is sincerity, a clear first-person account,
+-          and a life that was visibly changed by the experience.
++          Anyone with an account can write and publish their own testimony, under their name or anonymously.
++          We are not judges: we cannot verify what happened to someone on the other side of death, and we
++          don&apos;t pretend to. What we ask for is a sincere, first-person account of something that
++          happened to you.
+         </p>
+         <p>
+-          Every submission is read by a person before it is published. We credit the original creator,
+-          embed the video from its public source rather than re-uploading it, and take entries down at a
+-          creator&apos;s request.
++          Writing is hard, and an experience like this is harder still to put into words. So we offer an
++          assistant that tidies grammar, punctuation, and paragraph breaks — and nothing else. It never
++          changes what you said, every edit is shown to you before it&apos;s applied, and you can keep your
++          original. Long testimonies can be published in parts so they&apos;re read the way they were told.
++        </p>
++        <p>
++          Videos are embedded from their public source rather than re-uploaded, and any entry comes down at
++          its author&apos;s request. Accounts that publish content mocking others or plainly not a testimony will be
++          removed.
+         </p>
+       </div>
+ 
+@@ -75,7 +82,7 @@ export default function AboutPage() {
+ 
+       <div className="mt-14 flex flex-wrap gap-4">
+         <Link href="/archive" className="btn btn-primary">Browse the archive</Link>
+-        <Link href="/submit" className="btn btn-ghost">Submit a testimony</Link>
++        <Link href="/submit" className="btn btn-ghost">Write your testimony</Link>
+       </div>
+     </main>
+   );
+diff --git a/app/api/format/route.ts b/app/api/format/route.ts
+new file mode 100644
+index 0000000..11ba01f
+--- /dev/null
++++ b/app/api/format/route.ts
+@@ -0,0 +1,126 @@
++import { NextResponse } from "next/server";
++import { createServerSupabase } from "@/lib/supabase-server";
++import type { FormatSuggestion } from "@/lib/types";
++
++export const dynamic = "force-dynamic";
++
++const MAX_CHARS = 60_000;
++
++const SYSTEM_PROMPT = `You are a careful copy editor for Witness Archive, a collection of first-person testimonies about profound personal and spiritual experiences.
++
++Your only job is to improve READABILITY of the text you are given. You must preserve the author's meaning, voice, facts, chronology, names, and every claim exactly as written.
++
++You MAY:
++- fix spelling, punctuation, and grammar
++- break wall-of-text into paragraphs at natural pauses (separate paragraphs with a blank line)
++- untangle a run-on sentence when the meaning is unambiguous
++- remove accidental duplicated words or transcription artifacts ("um", "uh", repeated phrases)
++- normalize quotation marks and capitalization
++
++You MUST NOT:
++- add, remove, soften, strengthen, or reinterpret any detail, claim, or emotion
++- summarize, shorten for length, or "improve" the story
++- change first person to third person, or alter the author's tone or dialect
++- add headings, titles, bullet points, markdown, or commentary inside the text
++- invent transitions or sentences that were not there
++
++If a passage is unclear and you cannot fix it without guessing at the meaning, leave it as written and mention it in a note instead.
++
++Respond with ONLY a JSON object, no prose before or after, in this exact shape:
++{"formatted": "<the full edited text>", "notes": ["<short, warm, specific observation or suggestion for the author>", ...]}
++
++Notes are optional and should be few (0–4). They are for things you deliberately did not change: a passage that might read clearer if the author restructured it, an ambiguity only they can resolve, or a place where the timeline was hard to follow. Never be critical of the experience itself.`;
++
++interface AnthropicResponse {
++  content?: { type: string; text?: string }[];
++  error?: { message?: string };
++}
++
++export async function POST(req: Request) {
++  const apiKey = process.env.ANTHROPIC_API_KEY;
++  if (!apiKey) {
++    return NextResponse.json({ error: "The formatting assistant is not configured on this server." }, { status: 503 });
++  }
++
++  // Require a signed-in member: the client sends its Supabase access token.
++  const auth = req.headers.get("authorization") ?? "";
++  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
++  if (!token) return NextResponse.json({ error: "Sign in to use the formatting assistant." }, { status: 401 });
++  const {
++    data: { user },
++    error: userError,
++  } = await createServerSupabase().auth.getUser(token);
++  if (userError || !user) return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
++
++  let body: { content?: unknown };
++  try {
++    body = await req.json();
++  } catch {
++    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
++  }
++  const content = typeof body.content === "string" ? body.content.trim() : "";
++  if (content.length < 40) return NextResponse.json({ error: "Write a little more first — at least a few sentences." }, { status: 400 });
++  if (content.length > MAX_CHARS) return NextResponse.json({ error: `That's longer than the assistant can handle in one pass (${MAX_CHARS.toLocaleString()} characters). Consider splitting it into parts.` }, { status: 413 });
++
++  const model = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-5";
++
++  let res: Response;
++  try {
++    res = await fetch("https://api.anthropic.com/v1/messages", {
++      method: "POST",
++      headers: {
++        "content-type": "application/json",
++        "x-api-key": apiKey,
++        "anthropic-version": "2023-06-01",
++      },
++      body: JSON.stringify({
++        model,
++        max_tokens: 16_000,
++        temperature: 0,
++        system: SYSTEM_PROMPT,
++        messages: [{ role: "user", content: `Here is the testimony text:\n\n<testimony>\n${content}\n</testimony>` }],
++      }),
++    });
++  } catch (err) {
++    console.error("format: fetch failed", err);
++    return NextResponse.json({ error: "Couldn't reach the formatting assistant. Try again in a moment." }, { status: 502 });
++  }
++
++  const json = (await res.json().catch(() => ({}))) as AnthropicResponse;
++  if (!res.ok) {
++    console.error("format: api error", res.status, json.error?.message);
++    return NextResponse.json({ error: "The formatting assistant returned an error. Try again in a moment." }, { status: 502 });
++  }
++
++  const text = (json.content ?? []).map((c) => c.text ?? "").join("");
++  const parsed = parseSuggestion(text);
++  if (!parsed) {
++    console.error("format: unparseable response", text.slice(0, 200));
++    return NextResponse.json({ error: "The assistant's reply couldn't be read. Try again." }, { status: 502 });
++  }
++
++  const suggestion: FormatSuggestion = {
++    formatted: parsed.formatted,
++    notes: parsed.notes,
++    changed: normalize(parsed.formatted) !== normalize(content),
++  };
++  return NextResponse.json(suggestion);
++}
++
++function parseSuggestion(text: string): { formatted: string; notes: string[] } | null {
++  const start = text.indexOf("{");
++  const end = text.lastIndexOf("}");
++  if (start < 0 || end <= start) return null;
++  try {
++    const obj = JSON.parse(text.slice(start, end + 1)) as { formatted?: unknown; notes?: unknown };
++    if (typeof obj.formatted !== "string" || !obj.formatted.trim()) return null;
++    const notes = Array.isArray(obj.notes) ? obj.notes.filter((n): n is string => typeof n === "string" && n.trim().length > 0).slice(0, 6) : [];
++    return { formatted: obj.formatted.trim(), notes };
++  } catch {
++    return null;
++  }
++}
++
++function normalize(s: string) {
++  return s.replace(/\s+/g, " ").trim();
++}
+diff --git a/app/me/page.tsx b/app/me/page.tsx
+new file mode 100644
+index 0000000..03f1db1
+--- /dev/null
++++ b/app/me/page.tsx
+@@ -0,0 +1,19 @@
++import type { Metadata } from "next";
++import { Suspense } from "react";
++import MyTestimonies from "@/components/MyTestimonies";
++
++export const metadata: Metadata = { title: "My testimonies" };
++
++export default function MePage() {
++  return (
++    <main className="mx-auto max-w-4xl px-5 py-16">
++      <p className="eyebrow mb-3">Your account</p>
++      <h1 className="font-display text-4xl font-light leading-tight text-parchment-50">My testimonies</h1>
++      <div className="mt-10">
++        <Suspense>
++          <MyTestimonies />
++        </Suspense>
++      </div>
++    </main>
++  );
++}
+diff --git a/app/page.tsx b/app/page.tsx
+index 1af9244..a9873e9 100644
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -107,8 +107,8 @@ export default async function Home() {
+             },
+             {
+               n: "03",
+-              title: "Discussed",
+-              body: "Members can respond to each testimony — with questions, their own experiences, or simply the acknowledgment that they were heard.",
++              title: "Shared",
++              body: "Members write and publish their own testimonies — in parts if the story is long — and respond to one another with questions, their own experiences, or simply the acknowledgment that they were heard.",
+             },
+           ].map((s) => (
+             <div key={s.n}>
+@@ -128,10 +128,11 @@ export default async function Home() {
+             If something happened to you that you cannot explain, it belongs here.
+           </h2>
+           <p className="mx-auto mt-4 max-w-xl text-parchment-500">
+-            Submit a video or a written account. Every submission is read by a person before it is published.
++            Write it in your own words. An assistant can tidy the grammar and paragraphs — never the meaning — and you
++            publish when it feels right. Anonymously, if you prefer.
+           </p>
+           <Link href="/submit" className="btn btn-primary mt-8">
+-            Submit a testimony
++            Write your testimony
+           </Link>
+         </div>
+       </section>
+diff --git a/app/submit/page.tsx b/app/submit/page.tsx
+index 4ba63ad..9bfeecd 100644
+--- a/app/submit/page.tsx
++++ b/app/submit/page.tsx
+@@ -1,25 +1,25 @@
+ import type { Metadata } from "next";
+-import SubmitForm from "@/components/SubmitForm";
++import { Suspense } from "react";
++import SubmitEntry from "@/components/SubmitEntry";
+ 
+ export const metadata: Metadata = {
+-  title: "Submit a testimony",
+-  description: "Share a first-hand testimony with the Witness Archive. Every submission is reviewed by a person.",
++  title: "Share your testimony",
++  description: "Write and publish your own first-hand testimony on the Witness Archive.",
+ };
+ 
+ export default function SubmitPage() {
+   return (
+     <main className="mx-auto max-w-3xl px-5 py-16">
+-      <p className="eyebrow mb-3">Submissions</p>
+-      <h1 className="font-display text-4xl font-light leading-tight text-parchment-50 sm:text-5xl">
+-        Share what happened to you.
+-      </h1>
++      <p className="eyebrow mb-3">Write</p>
++      <h1 className="font-display text-4xl font-light leading-tight text-parchment-50 sm:text-5xl">Share what happened to you.</h1>
+       <p className="mt-5 max-w-2xl text-lg leading-relaxed text-parchment-300">
+-        Submit your own testimony, or one you&apos;ve found that deserves to be preserved. A video link, a
+-        written account, or both. Everything is read by a real person before it is published, and we&apos;ll
+-        help tidy up the formatting — you don&apos;t need to make it perfect.
++        Tell it in your own words. When you&apos;re done, an assistant can tidy the grammar and paragraph breaks — it never
++        changes what you said, and you approve every edit. Publish when it feels right; you can edit any time.
+       </p>
+       <div className="mt-10">
+-        <SubmitForm />
++        <Suspense>
++          <SubmitEntry />
++        </Suspense>
+       </div>
+     </main>
+   );
+diff --git a/app/testimony/[id]/edit/page.tsx b/app/testimony/[id]/edit/page.tsx
+new file mode 100644
+index 0000000..4f23ffc
+--- /dev/null
++++ b/app/testimony/[id]/edit/page.tsx
+@@ -0,0 +1,17 @@
++import type { Metadata } from "next";
++import EditEntry from "@/components/EditEntry";
++
++export const metadata: Metadata = { title: "Edit testimony" };
++
++export default async function EditPage({ params }: { params: Promise<{ id: string }> }) {
++  const { id } = await params;
++  return (
++    <main className="mx-auto max-w-3xl px-5 py-16">
++      <p className="eyebrow mb-3">Edit</p>
++      <h1 className="font-display text-4xl font-light leading-tight text-parchment-50">Revise your testimony</h1>
++      <div className="mt-10">
++        <EditEntry id={id} />
++      </div>
++    </main>
++  );
++}
+diff --git a/app/testimony/[id]/page.tsx b/app/testimony/[id]/page.tsx
+index af9d08b..226cbe7 100644
+--- a/app/testimony/[id]/page.tsx
++++ b/app/testimony/[id]/page.tsx
+@@ -7,7 +7,10 @@ import ShareButton from "@/components/ShareButton";
+ import TestimonyCard from "@/components/TestimonyCard";
+ import VideoEmbed from "@/components/VideoEmbed";
+ import { catalogNumber, formatDate, readingTime, toParagraphs } from "@/lib/format";
+-import { getRelatedTestimonies, getTestimonyById } from "@/lib/queries";
++import { getRelatedTestimonies, getSeriesParts, getTestimonyById } from "@/lib/queries";
++import SeriesNav from "@/components/SeriesNav";
++import TestimonyBody from "@/components/TestimonyBody";
++import OwnerBar from "@/components/OwnerBar";
+ import { youtubeThumbnail, youtubeWatchUrl } from "@/lib/youtube";
+ 
+ export const dynamic = "force-dynamic";
+@@ -36,7 +39,10 @@ export default async function TestimonyPage({ params }: { params: Params }) {
+   const testimony = await getTestimonyById(id);
+   if (!testimony) notFound();
+ 
+-  const related = await getRelatedTestimonies(testimony.category, testimony.id, 3);
++  const [related, parts] = await Promise.all([
++    getRelatedTestimonies(testimony.category, testimony.series_id, 3),
++    getSeriesParts(testimony.series_id),
++  ]);
+   const paragraphs = toParagraphs(testimony.content);
+   const watchUrl = youtubeWatchUrl(testimony.video_url);
+   const minutes = readingTime(testimony.content);
+@@ -47,7 +53,8 @@ export default async function TestimonyPage({ params }: { params: Params }) {
+     headline: testimony.title,
+     description: testimony.description,
+     datePublished: testimony.created_at,
+-    author: { "@type": "Person", name: testimony.creator },
++    author: { "@type": "Person", name: testimony.is_anonymous ? "Anonymous" : testimony.creator },
++    ...(parts.length > 1 ? { isPartOf: { "@type": "CreativeWorkSeries", name: parts[0].title }, position: testimony.part_number } : {}),
+     articleSection: testimony.category,
+     ...(watchUrl ? { video: { "@type": "VideoObject", name: testimony.title, url: watchUrl } } : {}),
+   };
+@@ -57,6 +64,7 @@ export default async function TestimonyPage({ params }: { params: Params }) {
+       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+ 
+       <article className="mx-auto max-w-3xl px-5 pt-12">
++        <OwnerBar id={testimony.id} authorId={testimony.author_id} />
+         <nav aria-label="Breadcrumb" className="mb-8 text-xs text-parchment-700">
+           <Link href="/archive" className="hover:text-gold-300">Archive</Link>
+           <span className="mx-2">/</span>
+@@ -66,6 +74,7 @@ export default async function TestimonyPage({ params }: { params: Params }) {
+         <header>
+           <div className="mb-5 flex flex-wrap items-center gap-3">
+             <CategoryChip name={testimony.category} />
++            {parts.length > 1 && <span className="chip">Part {testimony.part_number} of {parts.length}</span>}
+             <span className="text-[0.65rem] tracking-[0.2em] text-parchment-700">{catalogNumber(testimony.id)}</span>
+           </div>
+           <h1 className="font-display text-4xl font-light leading-tight text-parchment-50 sm:text-5xl">
+@@ -74,8 +83,14 @@ export default async function TestimonyPage({ params }: { params: Params }) {
+           <p className="mt-5 text-lg leading-relaxed text-parchment-300">{testimony.description}</p>
+           <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-parchment-500">
+             <span>
+-              Shared by <span className="text-parchment-100">{testimony.creator}</span>
++              Shared by <span className="text-parchment-100">{testimony.is_anonymous ? "Anonymous" : testimony.creator}</span>
+             </span>
++            {testimony.experienced_on && (
++              <>
++                <span aria-hidden>·</span>
++                <span>Happened {formatDate(testimony.experienced_on + "T12:00:00")}</span>
++              </>
++            )}
+             <span aria-hidden>·</span>
+             <time dateTime={testimony.created_at}>Added {formatDate(testimony.created_at)}</time>
+             {minutes && (
+@@ -92,12 +107,14 @@ export default async function TestimonyPage({ params }: { params: Params }) {
+ 
+         <div className="hairline my-10" />
+ 
++        <SeriesNav parts={parts} currentId={testimony.id} position="top" />
++
+         {testimony.video_url && (
+           <section aria-label="Video" className="mb-12">
+             <VideoEmbed url={testimony.video_url} title={testimony.title} />
+             {watchUrl && (
+               <p className="mt-3 text-xs text-parchment-700">
+-                Video by {testimony.creator}.{" "}
++                Video by {testimony.is_anonymous ? "the author" : testimony.creator}.{" "}
+                 <a href={watchUrl} target="_blank" rel="noopener noreferrer" className="underline hover:text-gold-300">
+                   Watch on YouTube
+                 </a>
+@@ -107,17 +124,22 @@ export default async function TestimonyPage({ params }: { params: Params }) {
+         )}
+ 
+         {paragraphs.length > 0 ? (
+-          <section aria-label="Written account" className="prose-testimony">
+-            {paragraphs.map((p, i) => (
+-              <p key={i}>{p}</p>
+-            ))}
+-          </section>
++          <TestimonyBody paragraphs={paragraphs} title={testimony.title} />
+         ) : (
+           !testimony.video_url && (
+             <p className="text-parchment-500">A written account for this testimony has not been added yet.</p>
+           )
+         )}
+ 
++        {!testimony.is_anonymous && testimony.author_bio && (
++          <aside className="mt-10 rounded-xl border border-ink-600 bg-ink-900/60 p-5">
++            <p className="eyebrow mb-1">About {testimony.creator}</p>
++            <p className="text-sm text-parchment-300">{linkify(testimony.author_bio)}</p>
++          </aside>
++        )}
++
++        <SeriesNav parts={parts} currentId={testimony.id} position="bottom" />
++
+         <div className="hairline my-14" />
+ 
+         <section aria-labelledby="comments-heading">
+@@ -143,3 +165,17 @@ export default async function TestimonyPage({ params }: { params: Params }) {
+     </main>
+   );
+ }
++
++/** Turn bare URLs in a short bio into links; everything else stays plain text. */
++function linkify(text: string) {
++  const parts = text.split(/(https?:\/\/[^\s]+)/g);
++  return parts.map((part, i) =>
++    /^https?:\/\//.test(part) ? (
++      <a key={i} href={part} target="_blank" rel="noopener noreferrer nofollow" className="text-gold-400 underline hover:text-gold-300">
++        {part.replace(/^https?:\/\//, "")}
++      </a>
++    ) : (
++      <span key={i}>{part}</span>
++    )
++  );
++}
+diff --git a/components/AuthNav.tsx b/components/AuthNav.tsx
+index 1f9c1e6..95a7351 100644
+--- a/components/AuthNav.tsx
++++ b/components/AuthNav.tsx
+@@ -36,7 +36,9 @@ export default function AuthNav() {
+ 
+   return (
+     <div className="flex items-center gap-3">
+-      <span className="hidden text-sm text-parchment-500 sm:inline">{displayNameFor(user)}</span>
++      <Link href="/me" className="hidden text-sm text-parchment-300 transition hover:text-gold-300 sm:inline" title="My testimonies">
++        {displayNameFor(user)}
++      </Link>
+       <button
+         type="button"
+         onClick={async () => {
+diff --git a/components/EditEntry.tsx b/components/EditEntry.tsx
+new file mode 100644
+index 0000000..0182ad0
+--- /dev/null
++++ b/components/EditEntry.tsx
+@@ -0,0 +1,36 @@
++"use client";
++
++import { useEffect, useState } from "react";
++import Link from "next/link";
++import { supabase } from "@/lib/supabase";
++import { TESTIMONY_COLUMNS } from "@/lib/queries";
++import type { Testimony } from "@/lib/types";
++import TestimonyEditor from "@/components/TestimonyEditor";
++
++/** Drafts are invisible to the server (RLS), so the editor loads the row client-side as the signed-in author. */
++export default function EditEntry({ id }: { id: string }) {
++  const [state, setState] = useState<{ status: "loading" } | { status: "ready"; row: Testimony } | { status: "missing" }>({ status: "loading" });
++
++  useEffect(() => {
++    supabase
++      .from("testimonies")
++      .select(TESTIMONY_COLUMNS)
++      .eq("id", id)
++      .maybeSingle()
++      .then(({ data }) => setState(data ? { status: "ready", row: data as Testimony } : { status: "missing" }));
++  }, [id]);
++
++  if (state.status === "loading") return <p className="text-sm text-parchment-700">Loading…</p>;
++  if (state.status === "missing") {
++    return (
++      <div className="card p-8 text-center">
++        <p className="font-display text-2xl text-parchment-50">Nothing to edit here.</p>
++        <p className="mt-2 text-parchment-500">Either this testimony isn&apos;t yours, or you need to sign in first.</p>
++        <Link href={`/auth?next=${encodeURIComponent(`/testimony/${id}/edit`)}`} className="btn btn-ghost mt-6">
++          Sign in
++        </Link>
++      </div>
++    );
++  }
++  return <TestimonyEditor existing={state.row} />;
++}
+diff --git a/components/MyTestimonies.tsx b/components/MyTestimonies.tsx
+new file mode 100644
+index 0000000..b70a31f
+--- /dev/null
++++ b/components/MyTestimonies.tsx
+@@ -0,0 +1,133 @@
++"use client";
++
++import { useCallback, useEffect, useState } from "react";
++import Link from "next/link";
++import { useSearchParams } from "next/navigation";
++import type { User } from "@supabase/supabase-js";
++import { supabase } from "@/lib/supabase";
++import { TESTIMONY_COLUMNS } from "@/lib/queries";
++import type { Testimony } from "@/lib/types";
++import { formatDate } from "@/lib/format";
++
++export default function MyTestimonies() {
++  const params = useSearchParams();
++  const justSaved = params.get("saved");
++  const [user, setUser] = useState<User | null | undefined>(undefined);
++  const [rows, setRows] = useState<Testimony[]>([]);
++  const [loaded, setLoaded] = useState(false);
++  const [busy, setBusy] = useState<string | null>(null);
++
++  const load = useCallback(async (u: User) => {
++    const { data } = await supabase
++      .from("testimonies")
++      .select(TESTIMONY_COLUMNS)
++      .eq("author_id", u.id)
++      .order("series_id")
++      .order("part_number");
++    setRows((data ?? []) as Testimony[]);
++    setLoaded(true);
++  }, []);
++
++  useEffect(() => {
++    supabase.auth.getUser().then(({ data }) => {
++      setUser(data.user);
++      if (data.user) void load(data.user);
++      else setLoaded(true);
++    });
++  }, [load]);
++
++  const setStatus = async (row: Testimony, status: Testimony["status"]) => {
++    setBusy(row.id);
++    const { error } = await supabase.from("testimonies").update({ status }).eq("id", row.id);
++    if (!error) setRows((r) => r.map((x) => (x.id === row.id ? { ...x, status } : x)));
++    setBusy(null);
++  };
++
++  const remove = async (row: Testimony) => {
++    if (!window.confirm(`Delete "${row.title}"? This cannot be undone.`)) return;
++    setBusy(row.id);
++    const { error } = await supabase.from("testimonies").delete().eq("id", row.id);
++    if (!error) setRows((r) => r.filter((x) => x.id !== row.id));
++    setBusy(null);
++  };
++
++  if (user === undefined || !loaded) return <p className="text-sm text-parchment-700">Loading…</p>;
++  if (!user) {
++    return (
++      <div className="card p-8 text-center">
++        <p className="font-display text-2xl text-parchment-50">Sign in to see your testimonies</p>
++        <Link href="/auth?next=/me" className="btn btn-primary mt-6">
++          Sign in
++        </Link>
++      </div>
++    );
++  }
++
++  // Group by series, keep part order.
++  const series = new Map<string, Testimony[]>();
++  for (const r of rows) series.set(r.series_id, [...(series.get(r.series_id) ?? []), r]);
++
++  return (
++    <div className="space-y-8">
++      {justSaved && <p className="rounded-lg border border-gold-500/40 bg-gold-500/10 p-3 text-sm text-parchment-100">Draft saved. It&apos;s private until you publish it.</p>}
++
++      <div className="flex items-center justify-between">
++        <p className="text-sm text-parchment-500">
++          {rows.length} {rows.length === 1 ? "testimony" : "testimonies"} · {rows.filter((r) => r.status === "published").length} published
++        </p>
++        <Link href="/submit" className="btn btn-primary !py-2">
++          Write a new one
++        </Link>
++      </div>
++
++      {rows.length === 0 ? (
++        <div className="card p-12 text-center">
++          <p className="font-display text-2xl text-parchment-50">You haven&apos;t written anything yet.</p>
++          <p className="mt-2 text-parchment-500">When you do, drafts and published testimonies will live here.</p>
++        </div>
++      ) : (
++        <div className="space-y-6">
++          {[...series.entries()].map(([sid, parts]) => (
++            <div key={sid} className="card overflow-hidden">
++              {parts.map((row, i) => (
++                <div key={row.id} className={`flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between ${i > 0 ? "border-t border-ink-700" : ""}`}>
++                  <div className="min-w-0">
++                    <div className="flex flex-wrap items-center gap-2">
++                      {parts.length > 1 && <span className="chip">Part {row.part_number}</span>}
++                      <span className={`chip ${row.status === "published" ? "" : "!border-ink-500 !bg-ink-800 !text-parchment-500"}`}>{row.status}</span>
++                    </div>
++                    <p className="font-display mt-2 truncate text-xl text-parchment-50">{row.title}</p>
++                    <p className="mt-1 text-xs text-parchment-700">
++                      {row.category} · updated {formatDate(row.updated_at)}
++                    </p>
++                  </div>
++                  <div className="flex flex-wrap gap-2 text-sm">
++                    {row.status === "published" && (
++                      <Link href={`/testimony/${row.id}`} className="btn btn-ghost !px-3 !py-1.5">
++                        View
++                      </Link>
++                    )}
++                    <Link href={`/testimony/${row.id}/edit`} className="btn btn-ghost !px-3 !py-1.5">
++                      Edit
++                    </Link>
++                    <button type="button" disabled={busy === row.id} onClick={() => setStatus(row, row.status === "published" ? "draft" : "published")} className="btn btn-ghost !px-3 !py-1.5">
++                      {row.status === "published" ? "Unpublish" : "Publish"}
++                    </button>
++                    <button type="button" disabled={busy === row.id} onClick={() => remove(row)} className="btn btn-ghost !px-3 !py-1.5 hover:!border-ember-500 hover:!text-ember-500">
++                      Delete
++                    </button>
++                  </div>
++                </div>
++              ))}
++              <div className="border-t border-ink-700 bg-ink-900/50 px-5 py-3">
++                <Link href={`/submit?series=${sid}`} className="text-sm text-gold-400 hover:text-gold-300">
++                  + Add Part {Math.max(...parts.map((p) => p.part_number)) + 1}
++                </Link>
++              </div>
++            </div>
++          ))}
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/components/OwnerBar.tsx b/components/OwnerBar.tsx
+new file mode 100644
+index 0000000..978530b
+--- /dev/null
++++ b/components/OwnerBar.tsx
+@@ -0,0 +1,24 @@
++"use client";
++
++import { useEffect, useState } from "react";
++import Link from "next/link";
++import { supabase } from "@/lib/supabase";
++
++/** A quiet edit link shown only to the testimony's author. */
++export default function OwnerBar({ id, authorId }: { id: string; authorId: string | null }) {
++  const [isOwner, setIsOwner] = useState(false);
++  useEffect(() => {
++    if (!authorId) return;
++    supabase.auth.getUser().then(({ data }) => setIsOwner(data.user?.id === authorId));
++  }, [authorId]);
++  if (!isOwner) return null;
++  return (
++    <div className="mb-6 flex items-center justify-between rounded-lg border border-gold-500/30 bg-gold-500/5 px-4 py-2 text-sm">
++      <span className="text-parchment-300">This is your testimony.</span>
++      <span className="flex gap-3">
++        <Link href={`/testimony/${id}/edit`} className="text-gold-400 hover:text-gold-300">Edit</Link>
++        <Link href="/me" className="text-gold-400 hover:text-gold-300">Manage</Link>
++      </span>
++    </div>
++  );
++}
+diff --git a/components/SeriesNav.tsx b/components/SeriesNav.tsx
+new file mode 100644
+index 0000000..761cdd2
+--- /dev/null
++++ b/components/SeriesNav.tsx
+@@ -0,0 +1,49 @@
++import Link from "next/link";
++import type { Testimony } from "@/lib/types";
++
++export default function SeriesNav({ parts, currentId, position = "top" }: { parts: Testimony[]; currentId: string; position?: "top" | "bottom" }) {
++  if (parts.length < 2) return null;
++  const idx = parts.findIndex((p) => p.id === currentId);
++  const prev = idx > 0 ? parts[idx - 1] : null;
++  const next = idx >= 0 && idx < parts.length - 1 ? parts[idx + 1] : null;
++
++  if (position === "top") {
++    return (
++      <nav aria-label="Series" className="mb-8 rounded-xl border border-ink-600 bg-ink-900/60 p-4">
++        <p className="eyebrow mb-3">A testimony in {parts.length} parts</p>
++        <ol className="flex flex-wrap gap-2">
++          {parts.map((p) => (
++            <li key={p.id}>
++              {p.id === currentId ? (
++                <span className="chip chip-active" aria-current="page">Part {p.part_number}</span>
++              ) : (
++                <Link href={`/testimony/${p.id}`} className="chip chip-interactive" title={p.title}>
++                  Part {p.part_number}
++                </Link>
++              )}
++            </li>
++          ))}
++        </ol>
++      </nav>
++    );
++  }
++
++  return (
++    <nav aria-label="Continue the series" className="mt-12 grid gap-4 sm:grid-cols-2">
++      {prev ? (
++        <Link href={`/testimony/${prev.id}`} className="card p-5">
++          <p className="text-xs text-parchment-700">← Part {prev.part_number}</p>
++          <p className="font-display mt-1 text-lg text-parchment-50">{prev.title}</p>
++        </Link>
++      ) : (
++        <span />
++      )}
++      {next && (
++        <Link href={`/testimony/${next.id}`} className="card p-5 text-right sm:col-start-2">
++          <p className="text-xs text-gold-400">Continue to Part {next.part_number} →</p>
++          <p className="font-display mt-1 text-lg text-parchment-50">{next.title}</p>
++        </Link>
++      )}
++    </nav>
++  );
++}
+diff --git a/components/SiteFooter.tsx b/components/SiteFooter.tsx
+index 6ec29d5..e71f78b 100644
+--- a/components/SiteFooter.tsx
++++ b/components/SiteFooter.tsx
+@@ -35,7 +35,7 @@ export default function SiteFooter() {
+           <ul className="space-y-2 text-sm">
+             <li><Link href="/archive" className="text-parchment-300 hover:text-gold-300">Browse all</Link></li>
+             <li><Link href="/about" className="text-parchment-300 hover:text-gold-300">About the project</Link></li>
+-            <li><Link href="/submit" className="text-parchment-300 hover:text-gold-300">Submit a testimony</Link></li>
++            <li><Link href="/submit" className="text-parchment-300 hover:text-gold-300">Write your testimony</Link></li>
+             <li><Link href="/auth" className="text-parchment-300 hover:text-gold-300">Sign in</Link></li>
+           </ul>
+         </div>
+diff --git a/components/SiteHeader.tsx b/components/SiteHeader.tsx
+index cc1f61c..c5c6c19 100644
+--- a/components/SiteHeader.tsx
++++ b/components/SiteHeader.tsx
+@@ -5,7 +5,7 @@ import Logo from "@/components/Logo";
+ const NAV = [
+   { href: "/archive", label: "Archive" },
+   { href: "/about", label: "About" },
+-  { href: "/submit", label: "Submit" },
++  { href: "/submit", label: "Write" },
+ ];
+ 
+ export default function SiteHeader() {
+diff --git a/components/SubmitEntry.tsx b/components/SubmitEntry.tsx
+new file mode 100644
+index 0000000..5384285
+--- /dev/null
++++ b/components/SubmitEntry.tsx
+@@ -0,0 +1,45 @@
++"use client";
++
++import { useEffect, useState } from "react";
++import { useSearchParams } from "next/navigation";
++import { supabase } from "@/lib/supabase";
++import TestimonyEditor from "@/components/TestimonyEditor";
++
++/**
++ * /submit?series=<series_id> opens the editor as "add the next part" of one
++ * of the member's own series; otherwise it's a fresh testimony.
++ */
++export default function SubmitEntry() {
++  const params = useSearchParams();
++  const seriesId = params.get("series");
++  const [ready, setReady] = useState(!seriesId);
++  const [cont, setCont] = useState<React.ComponentProps<typeof TestimonyEditor>["continueSeries"]>(undefined);
++
++  useEffect(() => {
++    if (!seriesId) return;
++    supabase
++      .from("testimonies")
++      .select("series_id, title, part_number, category, creator, is_anonymous, author_bio")
++      .eq("series_id", seriesId)
++      .order("part_number", { ascending: false })
++      .limit(1)
++      .maybeSingle()
++      .then(({ data }) => {
++        if (data) {
++          setCont({
++            series_id: data.series_id,
++            title: data.title.replace(/\s*[—-]\s*Part \d+$/i, ""),
++            nextPart: data.part_number + 1,
++            category: data.category,
++            creator: data.creator,
++            is_anonymous: data.is_anonymous,
++            author_bio: data.author_bio,
++          });
++        }
++        setReady(true);
++      });
++  }, [seriesId]);
++
++  if (!ready) return null;
++  return <TestimonyEditor continueSeries={cont} />;
++}
+diff --git a/components/SubmitForm.tsx b/components/SubmitForm.tsx
+deleted file mode 100644
+index 2186eae..0000000
+--- a/components/SubmitForm.tsx
++++ /dev/null
+@@ -1,182 +0,0 @@
+-"use client";
+-
+-import { useEffect, useState } from "react";
+-import Link from "next/link";
+-import type { User } from "@supabase/supabase-js";
+-import { supabase } from "@/lib/supabase";
+-import { CATEGORIES } from "@/lib/categories";
+-import { extractYouTubeId } from "@/lib/youtube";
+-
+-export default function SubmitForm() {
+-  const [user, setUser] = useState<User | null | undefined>(undefined);
+-  const [title, setTitle] = useState("");
+-  const [videoUrl, setVideoUrl] = useState("");
+-  const [creator, setCreator] = useState("");
+-  const [category, setCategory] = useState(CATEGORIES[0].name);
+-  const [transcript, setTranscript] = useState("");
+-  const [notes, setNotes] = useState("");
+-  const [consent, setConsent] = useState(false);
+-  const [submitting, setSubmitting] = useState(false);
+-  const [done, setDone] = useState(false);
+-  const [error, setError] = useState<string | null>(null);
+-
+-  useEffect(() => {
+-    supabase.auth.getUser().then(({ data }) => setUser(data.user));
+-    const {
+-      data: { subscription },
+-    } = supabase.auth.onAuthStateChange((_e, session) => setUser(session?.user ?? null));
+-    return () => subscription.unsubscribe();
+-  }, []);
+-
+-  const videoOk = !videoUrl.trim() || !!extractYouTubeId(videoUrl);
+-  const hasBody = !!videoUrl.trim() || transcript.trim().length >= 200;
+-
+-  const submit = async (e: React.FormEvent) => {
+-    e.preventDefault();
+-    if (!user) return;
+-    setSubmitting(true);
+-    setError(null);
+-    const { error } = await supabase.from("submissions").insert({
+-      user_id: user.id,
+-      title: title.trim(),
+-      video_url: videoUrl.trim() || null,
+-      creator: creator.trim(),
+-      category,
+-      transcript: transcript.trim(),
+-      notes: notes.trim() || null,
+-    });
+-    if (error) {
+-      console.error("submission:", error.message);
+-      setError("We couldn't save your submission. Please try again in a moment.");
+-      setSubmitting(false);
+-      return;
+-    }
+-    setDone(true);
+-    setSubmitting(false);
+-  };
+-
+-  if (user === undefined) return null;
+-
+-  if (!user) {
+-    return (
+-      <div className="card p-8 text-center">
+-        <p className="font-display text-2xl text-parchment-50">Sign in to submit</p>
+-        <p className="mt-2 text-parchment-500">
+-          We ask for an account so we can follow up with questions before publishing.
+-        </p>
+-        <Link href="/auth?next=/submit" className="btn btn-primary mt-6">
+-          Sign in or create an account
+-        </Link>
+-      </div>
+-    );
+-  }
+-
+-  if (done) {
+-    return (
+-      <div className="card p-10 text-center">
+-        <p className="eyebrow mb-3">Received</p>
+-        <p className="font-display text-3xl text-parchment-50">Thank you.</p>
+-        <p className="mx-auto mt-3 max-w-md text-parchment-500">
+-          Your submission is in the queue. Someone will read it, tidy the formatting if needed, and reach out
+-          if we have questions before it goes live.
+-        </p>
+-        <Link href="/archive" className="btn btn-ghost mt-8">
+-          Back to the archive
+-        </Link>
+-      </div>
+-    );
+-  }
+-
+-  return (
+-    <form onSubmit={submit} className="card space-y-6 p-6 sm:p-8">
+-      <Field label="Title" htmlFor="title" hint="A short, plain description. We may edit it for clarity.">
+-        <input id="title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={120} placeholder="e.g. What I saw during my heart surgery" />
+-      </Field>
+-
+-      <div className="grid gap-6 sm:grid-cols-2">
+-        <Field label="Whose testimony is this?" htmlFor="creator" hint="Your name, or the original creator's channel.">
+-          <input id="creator" className="input" value={creator} onChange={(e) => setCreator(e.target.value)} required maxLength={80} placeholder="Name or channel" />
+-        </Field>
+-        <Field label="Kind of encounter" htmlFor="category">
+-          <select id="category" className="input" value={category} onChange={(e) => setCategory(e.target.value)}>
+-            {CATEGORIES.map((c) => (
+-              <option key={c.slug} value={c.name}>
+-                {c.name}
+-              </option>
+-            ))}
+-          </select>
+-        </Field>
+-      </div>
+-
+-      <Field
+-        label="YouTube link"
+-        htmlFor="video"
+-        hint="Optional. We embed from the public source; nothing is re-uploaded."
+-        error={!videoOk ? "That doesn't look like a YouTube link." : undefined}
+-      >
+-        <input id="video" className="input" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" inputMode="url" />
+-      </Field>
+-
+-      <Field
+-        label="Written account or transcript"
+-        htmlFor="transcript"
+-        hint={
+-          videoUrl.trim()
+-            ? "Optional with a video, but strongly encouraged — it makes the testimony searchable and readable."
+-            : "Required without a video. Rough notes are fine; we'll help with formatting and grammar."
+-        }
+-      >
+-        <textarea id="transcript" className="input resize-y" rows={12} value={transcript} onChange={(e) => setTranscript(e.target.value)} maxLength={50000} placeholder="Start wherever feels right…" />
+-        <p className="mt-1 text-right text-xs text-parchment-700">{transcript.trim().split(/\s+/).filter(Boolean).length} words</p>
+-      </Field>
+-
+-      <Field label="Anything we should know?" htmlFor="notes" hint="Optional — context, a request for anonymity, a link to the original interview.">
+-        <textarea id="notes" className="input resize-y" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
+-      </Field>
+-
+-      <label className="flex items-start gap-3 text-sm text-parchment-300">
+-        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-4 w-4 accent-gold-500" required />
+-        <span>
+-          This is a first-hand account, and I have the right to share it. I understand a person will review it and may edit it for clarity before publishing.
+-        </span>
+-      </label>
+-
+-      {error && <p className="text-sm text-ember-500">{error}</p>}
+-
+-      <div className="flex items-center justify-between gap-4">
+-        <p className="text-xs text-parchment-700">{hasBody ? "" : "Add a video link or at least ~200 characters of written account."}</p>
+-        <button type="submit" disabled={submitting || !consent || !videoOk || !hasBody} className="btn btn-primary">
+-          {submitting ? "Sending…" : "Submit for review"}
+-        </button>
+-      </div>
+-    </form>
+-  );
+-}
+-
+-function Field({
+-  label,
+-  htmlFor,
+-  hint,
+-  error,
+-  children,
+-}: {
+-  label: string;
+-  htmlFor: string;
+-  hint?: string;
+-  error?: string;
+-  children: React.ReactNode;
+-}) {
+-  return (
+-    <div>
+-      <label htmlFor={htmlFor} className="mb-1.5 block text-sm font-medium text-parchment-100">
+-        {label}
+-      </label>
+-      {children}
+-      {error ? (
+-        <p className="mt-1.5 text-xs text-ember-500">{error}</p>
+-      ) : hint ? (
+-        <p className="mt-1.5 text-xs text-parchment-700">{hint}</p>
+-      ) : null}
+-    </div>
+-  );
+-}
+diff --git a/components/TestimonyBody.tsx b/components/TestimonyBody.tsx
+new file mode 100644
+index 0000000..997488c
+--- /dev/null
++++ b/components/TestimonyBody.tsx
+@@ -0,0 +1,196 @@
++"use client";
++
++import { useCallback, useEffect, useRef, useState } from "react";
++
++/**
++ * Read-or-listen body. "Listen" uses the browser's speech synthesis, reads
++ * paragraph by paragraph, and highlights the one being spoken. No audio is
++ * stored or sent anywhere.
++ */
++export default function TestimonyBody({ paragraphs, title }: { paragraphs: string[]; title: string }) {
++  const [supported, setSupported] = useState(false);
++  const [mode, setMode] = useState<"read" | "listen">("read");
++  const [playing, setPlaying] = useState(false);
++  const [current, setCurrent] = useState<number>(-1);
++  const [rate, setRate] = useState(1);
++  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
++  const [voiceURI, setVoiceURI] = useState<string>("");
++  const rateRef = useRef(rate);
++  const voiceRef = useRef(voiceURI);
++  const stoppedRef = useRef(false);
++  const paraRefs = useRef<(HTMLParagraphElement | null)[]>([]);
++  const speakFromRef = useRef<(index: number) => void>(() => {});
++
++  useEffect(() => {
++    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
++    queueMicrotask(() => setSupported(true));
++    const loadVoices = () => {
++      const all = window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith("en"));
++      setVoices(all);
++      if (!voiceRef.current && all.length) {
++        const preferred = all.find((v) => /natural|premium|enhanced|neural/i.test(v.name)) ?? all.find((v) => v.default) ?? all[0];
++        setVoiceURI(preferred.voiceURI);
++        voiceRef.current = preferred.voiceURI;
++      }
++    };
++    loadVoices();
++    window.speechSynthesis.addEventListener("voiceschanged", loadVoices);
++    return () => {
++      window.speechSynthesis.removeEventListener("voiceschanged", loadVoices);
++      window.speechSynthesis.cancel();
++    };
++  }, []);
++
++  useEffect(() => {
++    rateRef.current = rate;
++  }, [rate]);
++  useEffect(() => {
++    voiceRef.current = voiceURI;
++  }, [voiceURI]);
++
++  const speakFrom = useCallback(
++    (index: number) => {
++      const synth = window.speechSynthesis;
++      synth.cancel();
++      stoppedRef.current = false;
++      if (index >= paragraphs.length) {
++        setPlaying(false);
++        setCurrent(-1);
++        return;
++      }
++      const u = new SpeechSynthesisUtterance(paragraphs[index]);
++      u.rate = rateRef.current;
++      const v = synth.getVoices().find((x) => x.voiceURI === voiceRef.current);
++      if (v) u.voice = v;
++      u.onstart = () => {
++        setCurrent(index);
++        paraRefs.current[index]?.scrollIntoView({ block: "center", behavior: "smooth" });
++      };
++      u.onend = () => {
++        if (!stoppedRef.current) speakFromRef.current(index + 1);
++      };
++      u.onerror = () => {
++        if (!stoppedRef.current) setPlaying(false);
++      };
++      synth.speak(u);
++      setPlaying(true);
++    },
++    [paragraphs]
++  );
++  useEffect(() => {
++    speakFromRef.current = speakFrom;
++  }, [speakFrom]);
++
++  const stop = () => {
++    stoppedRef.current = true;
++    window.speechSynthesis.cancel();
++    setPlaying(false);
++  };
++
++  const toggle = () => {
++    if (playing) {
++      if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
++        window.speechSynthesis.pause();
++        setPlaying(false);
++      }
++      return;
++    }
++    if (window.speechSynthesis.paused) {
++      window.speechSynthesis.resume();
++      setPlaying(true);
++      return;
++    }
++    speakFrom(current >= 0 ? current : 0);
++  };
++
++  const changeRate = (r: number) => {
++    setRate(r);
++    rateRef.current = r;
++    if (playing && current >= 0) speakFrom(current);
++  };
++
++  const changeVoice = (uri: string) => {
++    setVoiceURI(uri);
++    voiceRef.current = uri;
++    if (playing && current >= 0) speakFrom(current);
++  };
++
++  const leaveListen = () => {
++    stop();
++    setCurrent(-1);
++    setMode("read");
++  };
++
++  return (
++    <section aria-label="Written account">
++      {supported && (
++        <div className="mb-8 flex flex-wrap items-center gap-3">
++          <div className="flex gap-1 rounded-full border border-ink-600 p-0.5 text-sm">
++            <button type="button" onClick={leaveListen} className={`rounded-full px-4 py-1.5 ${mode === "read" ? "bg-ink-600 text-parchment-50" : "text-parchment-500 hover:text-parchment-100"}`}>
++              Read
++            </button>
++            <button type="button" onClick={() => setMode("listen")} className={`rounded-full px-4 py-1.5 ${mode === "listen" ? "bg-ink-600 text-parchment-50" : "text-parchment-500 hover:text-parchment-100"}`}>
++              Listen
++            </button>
++          </div>
++
++          {mode === "listen" && (
++            <div className="flex flex-wrap items-center gap-3">
++              <button type="button" onClick={toggle} className="btn btn-primary !px-4 !py-1.5 text-sm" aria-label={playing ? "Pause" : "Play"}>
++                {playing ? (
++                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>
++                ) : (
++                  <svg viewBox="0 0 24 24" className="ml-0.5 h-4 w-4" fill="currentColor" aria-hidden><path d="M8 5v14l11-7z" /></svg>
++                )}
++                {playing ? "Pause" : current >= 0 ? "Resume" : "Play"}
++              </button>
++              {(playing || current >= 0) && (
++                <button type="button" onClick={() => { stop(); setCurrent(-1); }} className="btn btn-ghost !px-3 !py-1.5 text-sm">
++                  Stop
++                </button>
++              )}
++              <label className="flex items-center gap-2 text-xs text-parchment-500">
++                Speed
++                <select value={rate} onChange={(e) => changeRate(Number(e.target.value))} className="input !w-auto !py-1 !text-xs">
++                  {[0.8, 0.9, 1, 1.1, 1.25, 1.5].map((r) => (
++                    <option key={r} value={r}>{r}×</option>
++                  ))}
++                </select>
++              </label>
++              {voices.length > 1 && (
++                <label className="flex items-center gap-2 text-xs text-parchment-500">
++                  Voice
++                  <select value={voiceURI} onChange={(e) => changeVoice(e.target.value)} className="input !w-auto max-w-[12rem] !py-1 !text-xs">
++                    {voices.map((v) => (
++                      <option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>
++                    ))}
++                  </select>
++                </label>
++              )}
++              <span className="sr-only" aria-live="polite">{playing ? `Reading ${title}, paragraph ${current + 1} of ${paragraphs.length}` : ""}</span>
++            </div>
++          )}
++        </div>
++      )}
++
++      <div className="prose-testimony">
++        {paragraphs.map((p, i) => (
++          <p
++            key={i}
++            ref={(el) => { paraRefs.current[i] = el; }}
++            onClick={mode === "listen" ? () => speakFrom(i) : undefined}
++            className={
++              mode === "listen"
++                ? `cursor-pointer rounded-md transition ${i === current ? "bg-gold-500/10 text-parchment-50 -mx-3 px-3 py-1" : "hover:text-parchment-50"}`
++                : undefined
++            }
++            title={mode === "listen" ? "Click to start reading from here" : undefined}
++          >
++            {p}
++          </p>
++        ))}
++      </div>
++      {mode === "listen" && <p className="mt-6 text-xs text-parchment-700">Audio is generated by your device&apos;s built-in voice. Click any paragraph to start from there.</p>}
++    </section>
++  );
++}
+diff --git a/components/TestimonyCard.tsx b/components/TestimonyCard.tsx
+index 915d908..d0c16bf 100644
+--- a/components/TestimonyCard.tsx
++++ b/components/TestimonyCard.tsx
+@@ -36,7 +36,10 @@ export default function TestimonyCard({ testimony, priority = false }: { testimo
+         </h3>
+         <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-parchment-500">{testimony.description}</p>
+         <div className="mt-auto flex items-center justify-between pt-5 text-xs text-parchment-700">
+-          <span className="truncate">{testimony.creator}</span>
++          <span className="truncate">
++            {testimony.is_anonymous ? "Anonymous" : testimony.creator}
++            {testimony.part_number > 1 && <span className="ml-2 text-gold-500">· Part {testimony.part_number}</span>}
++          </span>
+           <time dateTime={testimony.created_at}>{formatDate(testimony.created_at)}</time>
+         </div>
+       </div>
+diff --git a/components/TestimonyEditor.tsx b/components/TestimonyEditor.tsx
+new file mode 100644
+index 0000000..9b14a93
+--- /dev/null
++++ b/components/TestimonyEditor.tsx
+@@ -0,0 +1,468 @@
++"use client";
++
++import { useEffect, useMemo, useState } from "react";
++import Link from "next/link";
++import { useRouter } from "next/navigation";
++import type { User } from "@supabase/supabase-js";
++import { supabase } from "@/lib/supabase";
++import { CATEGORIES } from "@/lib/categories";
++import { diffStats, diffWords } from "@/lib/diff";
++import { extractYouTubeId } from "@/lib/youtube";
++import { displayNameFor } from "@/lib/user";
++import { TESTIMONY_COLUMNS } from "@/lib/queries";
++import type { FormatSuggestion, Testimony } from "@/lib/types";
++
++const COLUMNS = TESTIMONY_COLUMNS;
++
++type SeriesOption = { series_id: string; title: string; nextPart: number };
++
++interface Props {
++  /** When editing, the existing row (must belong to the signed-in user). */
++  existing?: Testimony;
++  /** When adding a part to a series, prefill from that series. */
++  continueSeries?: { series_id: string; title: string; nextPart: number; category: string; creator: string; is_anonymous: boolean; author_bio: string | null };
++}
++
++export default function TestimonyEditor({ existing, continueSeries }: Props) {
++  const router = useRouter();
++  const [user, setUser] = useState<User | null | undefined>(undefined);
++
++  // ---- form state ----
++  const [title, setTitle] = useState(existing?.title ?? "");
++  const [experiencedOn, setExperiencedOn] = useState(existing?.experienced_on ?? "");
++  const [creator, setCreator] = useState(existing?.creator ?? continueSeries?.creator ?? "");
++  const [isAnonymous, setIsAnonymous] = useState(existing?.is_anonymous ?? continueSeries?.is_anonymous ?? false);
++  const [authorBio, setAuthorBio] = useState(existing?.author_bio ?? continueSeries?.author_bio ?? "");
++  const [category, setCategory] = useState(existing?.category ?? continueSeries?.category ?? CATEGORIES[0].name);
++  const [videoUrl, setVideoUrl] = useState(existing?.video_url ?? "");
++  const [content, setContent] = useState(existing?.content ?? "");
++  const [seriesId, setSeriesId] = useState<string>(existing?.series_id ?? continueSeries?.series_id ?? "");
++  const [partNumber, setPartNumber] = useState<number>(existing?.part_number ?? continueSeries?.nextPart ?? 1);
++  const [seriesOptions, setSeriesOptions] = useState<SeriesOption[]>([]);
++
++  // ---- assistant state ----
++  const [suggestion, setSuggestion] = useState<FormatSuggestion | null>(null);
++  const [originalBeforePolish, setOriginalBeforePolish] = useState<string | null>(null);
++  const [polishing, setPolishing] = useState(false);
++  const [polishError, setPolishError] = useState<string | null>(null);
++  const [view, setView] = useState<"diff" | "preview">("diff");
++
++  // ---- save state ----
++  const [saving, setSaving] = useState<"draft" | "publish" | null>(null);
++  const [saveError, setSaveError] = useState<string | null>(null);
++  const [savedId, setSavedId] = useState<string | null>(existing?.id ?? null);
++
++  useEffect(() => {
++    supabase.auth.getUser().then(({ data }) => {
++      setUser(data.user);
++      if (data.user && !existing && !continueSeries && !creator) setCreator(displayNameFor(data.user));
++    });
++    const {
++      data: { subscription },
++    } = supabase.auth.onAuthStateChange((_e, session) => setUser(session?.user ?? null));
++    return () => subscription.unsubscribe();
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, []);
++
++  // Load the member's existing series so they can attach a new part.
++  useEffect(() => {
++    if (!user) return;
++    supabase
++      .from("testimonies")
++      .select("series_id, title, part_number")
++      .eq("author_id", user.id)
++      .order("part_number", { ascending: true })
++      .then(({ data }) => {
++        const bySeries = new Map<string, SeriesOption>();
++        for (const row of data ?? []) {
++          const cur = bySeries.get(row.series_id);
++          if (!cur) bySeries.set(row.series_id, { series_id: row.series_id, title: row.title, nextPart: row.part_number + 1 });
++          else cur.nextPart = Math.max(cur.nextPart, row.part_number + 1);
++        }
++        if (existing) bySeries.delete(existing.series_id);
++        setSeriesOptions([...bySeries.values()]);
++      });
++  }, [user, existing]);
++
++  const videoOk = !videoUrl.trim() || !!extractYouTubeId(videoUrl);
++  const wordCount = useMemo(() => content.trim().split(/\s+/).filter(Boolean).length, [content]);
++  const canSave = title.trim().length >= 3 && content.trim().length >= 40 && videoOk && (isAnonymous || creator.trim().length >= 2);
++
++  const diff = useMemo(() => (suggestion && originalBeforePolish !== null ? diffWords(originalBeforePolish, suggestion.formatted) : null), [suggestion, originalBeforePolish]);
++  const stats = useMemo(() => (diff ? diffStats(diff) : null), [diff]);
++
++  // ---------- assistant ----------
++  const polish = async () => {
++    setPolishing(true);
++    setPolishError(null);
++    setSuggestion(null);
++    try {
++      const {
++        data: { session },
++      } = await supabase.auth.getSession();
++      const res = await fetch("/api/format", {
++        method: "POST",
++        headers: { "content-type": "application/json", authorization: `Bearer ${session?.access_token ?? ""}` },
++        body: JSON.stringify({ content }),
++      });
++      const json = (await res.json()) as FormatSuggestion & { error?: string };
++      if (!res.ok) throw new Error(json.error || "Something went wrong.");
++      setOriginalBeforePolish(content);
++      setSuggestion(json);
++      setView("diff");
++    } catch (err) {
++      setPolishError(err instanceof Error ? err.message : "Something went wrong.");
++    } finally {
++      setPolishing(false);
++    }
++  };
++
++  const acceptSuggestion = () => {
++    if (!suggestion) return;
++    setContent(suggestion.formatted);
++    setSuggestion(null);
++  };
++  const rejectSuggestion = () => setSuggestion(null);
++
++  // ---------- save ----------
++  const save = async (status: "draft" | "published") => {
++    if (!user) return;
++    setSaving(status === "draft" ? "draft" : "publish");
++    setSaveError(null);
++
++    const description = makeDescription(content);
++    const row = {
++      title: title.trim(),
++      description,
++      video_url: videoUrl.trim() || null,
++      creator: isAnonymous ? "Anonymous" : creator.trim(),
++      category,
++      content: content.trim(),
++      author_id: user.id,
++      is_anonymous: isAnonymous,
++      author_bio: isAnonymous ? null : authorBio.trim() || null,
++      experienced_on: experiencedOn || null,
++      part_number: partNumber,
++      status,
++      ...(seriesId ? { series_id: seriesId } : {}),
++    };
++
++    let id = savedId;
++    let error;
++    if (id) {
++      ({ error } = await supabase.from("testimonies").update(row).eq("id", id));
++    } else {
++      const res = await supabase.from("testimonies").insert(row).select(COLUMNS).single();
++      error = res.error;
++      id = (res.data as Testimony | null)?.id ?? null;
++    }
++
++    if (error || !id) {
++      console.error("save testimony:", error?.message);
++      setSaveError("Couldn't save. Check your connection and try again.");
++      setSaving(null);
++      return;
++    }
++    setSavedId(id);
++    setSaving(null);
++    router.push(status === "published" ? `/testimony/${id}` : `/me?saved=${id}`);
++    router.refresh();
++  };
++
++  // ---------- render ----------
++  if (user === undefined) return null;
++
++  if (!user) {
++    return (
++      <div className="card p-8 text-center">
++        <p className="font-display text-2xl text-parchment-50">Sign in to write</p>
++        <p className="mt-2 text-parchment-500">Your testimony is saved to your account so you can come back to it.</p>
++        <Link href={`/auth?next=${encodeURIComponent(existing ? `/testimony/${existing.id}/edit` : "/submit")}`} className="btn btn-primary mt-6">
++          Sign in or create an account
++        </Link>
++      </div>
++    );
++  }
++
++  return (
++    <div className="space-y-8">
++      {/* ---- Details ---- */}
++      <section className="card space-y-6 p-6 sm:p-8">
++        <p className="eyebrow">Details</p>
++
++        <Field label="Title" htmlFor="title">
++          <input id="title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="A short, plain title" />
++        </Field>
++
++        <div className="grid gap-6 sm:grid-cols-2">
++          <Field label="Kind of encounter" htmlFor="category">
++            <select id="category" className="input" value={category} onChange={(e) => setCategory(e.target.value)}>
++              {CATEGORIES.map((c) => (
++                <option key={c.slug} value={c.name}>
++                  {c.name}
++                </option>
++              ))}
++            </select>
++          </Field>
++          <Field label="When did it happen?" htmlFor="experienced" hint="Optional. Approximate is fine.">
++            <input id="experienced" type="date" className="input" value={experiencedOn} onChange={(e) => setExperiencedOn(e.target.value)} max={new Date().toISOString().slice(0, 10)} />
++          </Field>
++        </div>
++
++        <div className="grid gap-6 sm:grid-cols-2">
++          <Field label="Your name as it should appear" htmlFor="creator" hint={isAnonymous ? "Hidden — this will be published as Anonymous." : "First name, full name, or a pen name."}>
++            <input id="creator" className="input" value={creator} onChange={(e) => setCreator(e.target.value)} maxLength={80} disabled={isAnonymous} />
++          </Field>
++          <div className="flex items-end">
++            <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-ink-600 px-4 py-3 text-sm text-parchment-300">
++              <input type="checkbox" checked={isAnonymous} onChange={(e) => setIsAnonymous(e.target.checked)} className="h-4 w-4 accent-gold-500" />
++              Publish anonymously
++            </label>
++          </div>
++        </div>
++
++        {!isAnonymous && (
++          <Field label="About you" htmlFor="bio" hint="Optional. A sentence or a link — where people can learn more.">
++            <input id="bio" className="input" value={authorBio} onChange={(e) => setAuthorBio(e.target.value)} maxLength={200} placeholder="e.g. Nurse in Ohio. More at example.com" />
++          </Field>
++        )}
++
++        <Field label="YouTube link" htmlFor="video" hint="Optional. If you told this story on video, we'll embed it above the text." error={!videoOk ? "That doesn't look like a YouTube link." : undefined}>
++          <input id="video" className="input" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" inputMode="url" />
++        </Field>
++      </section>
++
++      {/* ---- Series ---- */}
++      <section className="card space-y-4 p-6 sm:p-8">
++        <div>
++          <p className="eyebrow">Series</p>
++          <p className="mt-2 text-sm text-parchment-500">Long testimony? Publish it in parts. Readers see them as one series: Part 1 → Part 2 → …</p>
++        </div>
++        {continueSeries ? (
++          <p className="text-parchment-300">
++            This will be <span className="text-gold-300">Part {partNumber}</span> of <span className="text-parchment-50">{continueSeries.title}</span>.
++          </p>
++        ) : (
++          <div className="grid gap-6 sm:grid-cols-[1fr_auto]">
++            <Field label="Belongs to" htmlFor="series">
++              <select
++                id="series"
++                className="input"
++                value={seriesId && seriesId !== existing?.series_id ? seriesId : ""}
++                onChange={(e) => {
++                  const v = e.target.value;
++                  if (!v) {
++                    setSeriesId(existing?.series_id ?? "");
++                    setPartNumber(existing?.part_number ?? 1);
++                  } else {
++                    const opt = seriesOptions.find((o) => o.series_id === v);
++                    setSeriesId(v);
++                    setPartNumber(opt?.nextPart ?? 2);
++                  }
++                }}
++              >
++                <option value="">{existing && existing.part_number > 1 ? "Its current series" : "A new, standalone testimony"}</option>
++                {seriesOptions.map((o) => (
++                  <option key={o.series_id} value={o.series_id}>
++                    {o.title} (next: Part {o.nextPart})
++                  </option>
++                ))}
++              </select>
++            </Field>
++            <Field label="Part" htmlFor="part">
++              <input id="part" type="number" min={1} className="input w-24" value={partNumber} onChange={(e) => setPartNumber(Math.max(1, Number(e.target.value) || 1))} />
++            </Field>
++          </div>
++        )}
++      </section>
++
++      {/* ---- Content ---- */}
++      <section className="card space-y-4 p-6 sm:p-8">
++        <div className="flex flex-wrap items-end justify-between gap-3">
++          <div>
++            <p className="eyebrow">Your testimony</p>
++            <p className="mt-2 text-sm text-parchment-500">Write it the way you&apos;d tell it. Don&apos;t worry about polish — that&apos;s what the next step is for.</p>
++          </div>
++          <span className="text-xs text-parchment-700">{wordCount} words</span>
++        </div>
++
++        {suggestion ? (
++          <AssistantReview
++            suggestion={suggestion}
++            diff={diff!}
++            stats={stats!}
++            view={view}
++            setView={setView}
++            onAccept={acceptSuggestion}
++            onReject={rejectSuggestion}
++          />
++        ) : (
++          <textarea
++            className="input resize-y font-body leading-relaxed"
++            rows={18}
++            value={content}
++            onChange={(e) => setContent(e.target.value)}
++            placeholder="Start wherever feels right…"
++            maxLength={60000}
++          />
++        )}
++
++        {!suggestion && (
++          <div className="flex flex-wrap items-center gap-3 border-t border-ink-700 pt-4">
++            <button type="button" onClick={polish} disabled={polishing || content.trim().length < 40} className="btn btn-ghost">
++              <Sparkle />
++              {polishing ? "Reading your testimony…" : "Polish with the assistant"}
++            </button>
++            <p className="text-xs text-parchment-700">
++              Fixes grammar, punctuation, and paragraph breaks. Never changes what you said. You approve every change.
++            </p>
++          </div>
++        )}
++        {polishError && <p className="text-sm text-ember-500">{polishError}</p>}
++      </section>
++
++      {/* ---- Actions ---- */}
++      <section className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
++        <p className="text-xs text-parchment-700">
++          {existing?.status === "published" ? "This testimony is live. Saving as draft will hide it." : "Drafts are private until you publish."}
++        </p>
++        <div className="flex flex-wrap gap-3">
++          <button type="button" onClick={() => save("draft")} disabled={!canSave || saving !== null || !!suggestion} className="btn btn-ghost">
++            {saving === "draft" ? "Saving…" : "Save draft"}
++          </button>
++          <button type="button" onClick={() => save("published")} disabled={!canSave || saving !== null || !!suggestion} className="btn btn-primary">
++            {saving === "publish" ? "Publishing…" : existing?.status === "published" ? "Update" : "Publish"}
++          </button>
++        </div>
++      </section>
++      {suggestion && <p className="text-right text-xs text-gold-400">Accept or keep your original above before saving.</p>}
++      {saveError && <p className="text-right text-sm text-ember-500">{saveError}</p>}
++    </div>
++  );
++}
++
++/* ---------- Assistant review panel ---------- */
++
++function AssistantReview({
++  suggestion,
++  diff,
++  stats,
++  view,
++  setView,
++  onAccept,
++  onReject,
++}: {
++  suggestion: FormatSuggestion;
++  diff: ReturnType<typeof diffWords>;
++  stats: { inserted: number; deleted: number };
++  view: "diff" | "preview";
++  setView: (v: "diff" | "preview") => void;
++  onAccept: () => void;
++  onReject: () => void;
++}) {
++  return (
++    <div className="space-y-5 rounded-xl border border-gold-500/40 bg-gold-500/5 p-5">
++      <div className="flex flex-wrap items-center justify-between gap-3">
++        <div className="flex items-center gap-2 text-gold-300">
++          <Sparkle />
++          <span className="font-medium">{suggestion.changed ? "Suggested edits" : "Nothing to change"}</span>
++          {suggestion.changed && (
++            <span className="text-xs text-parchment-500">
++              · <span className="text-emerald-300">+{stats.inserted}</span> / <span className="text-ember-500">−{stats.deleted}</span> words
++            </span>
++          )}
++        </div>
++        {suggestion.changed && (
++          <div className="flex gap-1 rounded-full border border-ink-600 p-0.5 text-xs">
++            <button type="button" onClick={() => setView("diff")} className={`rounded-full px-3 py-1 ${view === "diff" ? "bg-ink-600 text-parchment-50" : "text-parchment-500"}`}>
++              What changed
++            </button>
++            <button type="button" onClick={() => setView("preview")} className={`rounded-full px-3 py-1 ${view === "preview" ? "bg-ink-600 text-parchment-50" : "text-parchment-500"}`}>
++              Clean preview
++            </button>
++          </div>
++        )}
++      </div>
++
++      {suggestion.changed ? (
++        <div className="max-h-[28rem] overflow-y-auto rounded-lg border border-ink-600 bg-ink-900 p-4 leading-relaxed whitespace-pre-wrap text-parchment-100">
++          {view === "diff"
++            ? diff.map((op, i) =>
++                op.type === "equal" ? (
++                  <span key={i}>{op.text}</span>
++                ) : op.type === "insert" ? (
++                  <ins key={i} className="rounded bg-emerald-500/20 px-0.5 text-emerald-200 no-underline">
++                    {op.text}
++                  </ins>
++                ) : (
++                  <del key={i} className="rounded bg-ember-500/20 px-0.5 text-ember-500/90">
++                    {op.text}
++                  </del>
++                )
++              )
++            : suggestion.formatted}
++        </div>
++      ) : (
++        <p className="text-sm text-parchment-300">Your testimony reads cleanly as written. No edits suggested.</p>
++      )}
++
++      {suggestion.notes.length > 0 && (
++        <div className="rounded-lg border border-ink-600 bg-ink-900/60 p-4">
++          <p className="eyebrow mb-2">Notes for you</p>
++          <ul className="space-y-2 text-sm text-parchment-300">
++            {suggestion.notes.map((n, i) => (
++              <li key={i} className="flex gap-2">
++                <span className="text-gold-500" aria-hidden>
++                  ◆
++                </span>
++                <span>{n}</span>
++              </li>
++            ))}
++          </ul>
++          <p className="mt-3 text-xs text-parchment-700">These are observations only — nothing in your text was changed because of them.</p>
++        </div>
++      )}
++
++      <div className="flex flex-wrap gap-3">
++        {suggestion.changed && (
++          <button type="button" onClick={onAccept} className="btn btn-primary !py-2">
++            Use the polished version
++          </button>
++        )}
++        <button type="button" onClick={onReject} className="btn btn-ghost !py-2">
++          {suggestion.changed ? "Keep my original" : "Back to editing"}
++        </button>
++      </div>
++    </div>
++  );
++}
++
++/* ---------- helpers ---------- */
++
++function makeDescription(content: string): string {
++  const flat = content.replace(/\s+/g, " ").trim();
++  if (flat.length <= 180) return flat;
++  const cut = flat.slice(0, 180);
++  const lastSpace = cut.lastIndexOf(" ");
++  return `${cut.slice(0, lastSpace > 100 ? lastSpace : 180)}…`;
++}
++
++function Sparkle() {
++  return (
++    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
++      <path d="M12 2l1.8 5.6L19.5 9l-5.7 1.4L12 16l-1.8-5.6L4.5 9l5.7-1.4L12 2zm7 11l.9 2.6 2.6.9-2.6.9L19 20l-.9-2.6-2.6-.9 2.6-.9L19 13zM5 14l.7 2 2 .7-2 .7L5 19.5l-.7-2-2-.7 2-.7L5 14z" />
++    </svg>
++  );
++}
++
++function Field({ label, htmlFor, hint, error, children }: { label: string; htmlFor: string; hint?: string; error?: string; children: React.ReactNode }) {
++  return (
++    <div>
++      <label htmlFor={htmlFor} className="mb-1.5 block text-sm font-medium text-parchment-100">
++        {label}
++      </label>
++      {children}
++      {error ? <p className="mt-1.5 text-xs text-ember-500">{error}</p> : hint ? <p className="mt-1.5 text-xs text-parchment-700">{hint}</p> : null}
++    </div>
++  );
++}
+diff --git a/eslint.config.mjs b/eslint.config.mjs
+index 05e726d..60778a1 100644
+--- a/eslint.config.mjs
++++ b/eslint.config.mjs
+@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
+     "out/**",
+     "build/**",
+     "next-env.d.ts",
++    ".open-next/**",
++    ".wrangler/**",
+   ]),
+ ]);
+ 
+diff --git a/lib/diff.ts b/lib/diff.ts
+new file mode 100644
+index 0000000..0e72892
+--- /dev/null
++++ b/lib/diff.ts
+@@ -0,0 +1,65 @@
++/**
++ * Word-level diff (LCS) used to show exactly what the formatting assistant
++ * changed. Small inputs only (a testimony, not a novel), so O(n·m) is fine.
++ */
++export type DiffOp = { type: "equal" | "insert" | "delete"; text: string };
++
++const TOKEN = /\s+|[^\s]+/g;
++
++export function diffWords(a: string, b: string): DiffOp[] {
++  const A = a.match(TOKEN) ?? [];
++  const B = b.match(TOKEN) ?? [];
++  const n = A.length;
++  const m = B.length;
++
++  // Guard against pathological sizes: fall back to a whole-text replace.
++  if (n * m > 4_000_000) {
++    return [
++      { type: "delete", text: a },
++      { type: "insert", text: b },
++    ];
++  }
++
++  const dp: Uint32Array[] = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
++  for (let i = n - 1; i >= 0; i--) {
++    for (let j = m - 1; j >= 0; j--) {
++      dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
++    }
++  }
++
++  const ops: DiffOp[] = [];
++  let i = 0;
++  let j = 0;
++  const push = (type: DiffOp["type"], text: string) => {
++    const last = ops[ops.length - 1];
++    if (last && last.type === type) last.text += text;
++    else ops.push({ type, text });
++  };
++  while (i < n && j < m) {
++    if (A[i] === B[j]) {
++      push("equal", A[i]);
++      i++;
++      j++;
++    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
++      push("delete", A[i]);
++      i++;
++    } else {
++      push("insert", B[j]);
++      j++;
++    }
++  }
++  while (i < n) push("delete", A[i++]);
++  while (j < m) push("insert", B[j++]);
++  return ops;
++}
++
++export function diffStats(ops: DiffOp[]): { inserted: number; deleted: number } {
++  let inserted = 0;
++  let deleted = 0;
++  for (const op of ops) {
++    const words = op.text.trim() ? op.text.trim().split(/\s+/).length : 0;
++    if (op.type === "insert") inserted += words;
++    if (op.type === "delete") deleted += words;
++  }
++  return { inserted, deleted };
++}
+diff --git a/lib/queries.ts b/lib/queries.ts
+index 97ead10..1672bab 100644
+--- a/lib/queries.ts
++++ b/lib/queries.ts
+@@ -1,13 +1,17 @@
+ import { createServerSupabase } from "@/lib/supabase-server";
+ import type { Testimony } from "@/lib/types";
+ 
+-const TESTIMONY_COLUMNS = "id, title, description, video_url, creator, category, content, created_at";
++export const TESTIMONY_COLUMNS =
++  "id, title, description, video_url, creator, category, content, created_at, updated_at, author_id, is_anonymous, author_bio, experienced_on, series_id, part_number, status";
+ 
++// RLS already hides drafts from the anon server client; the explicit filter
++// keeps intent obvious and protects against a policy change.
+ export async function getAllTestimonies(): Promise<Testimony[]> {
+   const supabase = createServerSupabase();
+   const { data, error } = await supabase
+     .from("testimonies")
+     .select(TESTIMONY_COLUMNS)
++    .eq("status", "published")
+     .order("created_at", { ascending: false });
+   if (error) {
+     console.error("getAllTestimonies:", error.message);
+@@ -21,6 +25,7 @@ export async function getRecentTestimonies(limit = 3): Promise<Testimony[]> {
+   const { data, error } = await supabase
+     .from("testimonies")
+     .select(TESTIMONY_COLUMNS)
++    .eq("status", "published")
+     .order("created_at", { ascending: false })
+     .limit(limit);
+   if (error) {
+@@ -31,14 +36,9 @@ export async function getRecentTestimonies(limit = 3): Promise<Testimony[]> {
+ }
+ 
+ export async function getTestimonyById(id: string): Promise<Testimony | null> {
+-  // Guard against garbage ids before hitting Postgres (avoids uuid cast errors in logs).
+   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+   const supabase = createServerSupabase();
+-  const { data, error } = await supabase
+-    .from("testimonies")
+-    .select(TESTIMONY_COLUMNS)
+-    .eq("id", id)
+-    .maybeSingle();
++  const { data, error } = await supabase.from("testimonies").select(TESTIMONY_COLUMNS).eq("id", id).maybeSingle();
+   if (error) {
+     console.error("getTestimonyById:", error.message);
+     return null;
+@@ -46,17 +46,31 @@ export async function getTestimonyById(id: string): Promise<Testimony | null> {
+   return (data as Testimony) ?? null;
+ }
+ 
+-export async function getRelatedTestimonies(
+-  category: string,
+-  excludeId: string,
+-  limit = 3
+-): Promise<Testimony[]> {
++/** Every published part of a series, in order. */
++export async function getSeriesParts(seriesId: string): Promise<Testimony[]> {
++  const supabase = createServerSupabase();
++  const { data, error } = await supabase
++    .from("testimonies")
++    .select(TESTIMONY_COLUMNS)
++    .eq("series_id", seriesId)
++    .eq("status", "published")
++    .order("part_number", { ascending: true });
++  if (error) {
++    console.error("getSeriesParts:", error.message);
++    return [];
++  }
++  return (data ?? []) as Testimony[];
++}
++
++export async function getRelatedTestimonies(category: string, excludeSeriesId: string, limit = 3): Promise<Testimony[]> {
+   const supabase = createServerSupabase();
+   const { data, error } = await supabase
+     .from("testimonies")
+     .select(TESTIMONY_COLUMNS)
+     .eq("category", category)
+-    .neq("id", excludeId)
++    .eq("status", "published")
++    .eq("part_number", 1)
++    .neq("series_id", excludeSeriesId)
+     .order("created_at", { ascending: false })
+     .limit(limit);
+   if (error) {
+@@ -68,14 +82,12 @@ export async function getRelatedTestimonies(
+ 
+ export async function getCategoryCounts(): Promise<Record<string, number>> {
+   const supabase = createServerSupabase();
+-  const { data, error } = await supabase.from("testimonies").select("category");
++  const { data, error } = await supabase.from("testimonies").select("category").eq("status", "published");
+   if (error) {
+     console.error("getCategoryCounts:", error.message);
+     return {};
+   }
+   const counts: Record<string, number> = {};
+-  for (const row of data ?? []) {
+-    counts[row.category] = (counts[row.category] ?? 0) + 1;
+-  }
++  for (const row of data ?? []) counts[row.category] = (counts[row.category] ?? 0) + 1;
+   return counts;
+ }
+diff --git a/lib/types.ts b/lib/types.ts
+index 8bb5a64..d57f046 100644
+--- a/lib/types.ts
++++ b/lib/types.ts
+@@ -1,3 +1,5 @@
++export type TestimonyStatus = "draft" | "published";
++
+ export interface Testimony {
+   id: string;
+   title: string;
+@@ -7,8 +9,33 @@ export interface Testimony {
+   category: string;
+   content: string | null;
+   created_at: string;
++  updated_at: string;
++  author_id: string | null;
++  is_anonymous: boolean;
++  author_bio: string | null;
++  experienced_on: string | null;
++  series_id: string;
++  part_number: number;
++  status: TestimonyStatus;
+ }
+ 
++/** The subset a member edits; everything else is derived or server-managed. */
++export type TestimonyDraft = Pick<
++  Testimony,
++  | "title"
++  | "description"
++  | "video_url"
++  | "creator"
++  | "category"
++  | "content"
++  | "is_anonymous"
++  | "author_bio"
++  | "experienced_on"
++  | "series_id"
++  | "part_number"
++  | "status"
++>;
++
+ export interface Comment {
+   id: string;
+   testimony_id: string;
+@@ -18,15 +45,9 @@ export interface Comment {
+   created_at: string;
+ }
+ 
+-export interface Submission {
+-  id: string;
+-  user_id: string;
+-  title: string;
+-  video_url: string | null;
+-  creator: string;
+-  category: string;
+-  transcript: string;
+-  notes: string | null;
+-  status: "pending" | "approved" | "rejected";
+-  created_at: string;
++/** What the formatting assistant returns. */
++export interface FormatSuggestion {
++  formatted: string;
++  notes: string[];
++  changed: boolean;
+ }
+diff --git a/supabase/migrations/002_submissions.sql b/supabase/migrations/002_submissions.sql
+deleted file mode 100644
+index 0e39b38..0000000
+--- a/supabase/migrations/002_submissions.sql
++++ /dev/null
+@@ -1,70 +0,0 @@
+--- ============================================================
+--- Witness Archive — migration 002: submissions queue
+--- Run this in Supabase → SQL Editor after 001_initial_schema.sql.
+--- Members submit testimonies here; you review in the dashboard and copy
+--- approved rows into `testimonies`. This table is also where a future
+--- Claude-assisted formatting step will read raw transcripts from.
+--- ============================================================
+-
+-create table if not exists public.submissions (
+-  id          uuid primary key default gen_random_uuid(),
+-  user_id     uuid not null references auth.users(id) on delete cascade,
+-  title       text not null check (char_length(title) between 3 and 120),
+-  video_url   text,
+-  creator     text not null,
+-  category    text not null,
+-  transcript  text not null default '',
+-  notes       text,
+-  status      text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+-  created_at  timestamptz not null default now()
+-);
+-
+-create index if not exists submissions_status_idx on public.submissions (status, created_at desc);
+-
+-alter table public.submissions enable row level security;
+-
+--- Members can create submissions as themselves and see their own.
+-drop policy if exists "submissions_insert_own" on public.submissions;
+-create policy "submissions_insert_own"
+-  on public.submissions for insert
+-  to authenticated
+-  with check (auth.uid() = user_id);
+-
+-drop policy if exists "submissions_select_own" on public.submissions;
+-create policy "submissions_select_own"
+-  on public.submissions for select
+-  to authenticated
+-  using (auth.uid() = user_id);
+-
+--- No update/delete policies: once submitted, only you (dashboard / service role) can change it.
+-
+--- Helper: publish an approved submission into the archive in one step.
+---   select public.publish_submission('<submission-id>');
+-create or replace function public.publish_submission(submission_id uuid)
+-returns uuid
+-language plpgsql
+-security definer
+-set search_path = public
+-as $$
+-declare
+-  new_id uuid;
+-begin
+-  insert into public.testimonies (title, description, video_url, creator, category, content)
+-  select
+-    s.title,
+-    coalesce(nullif(left(regexp_replace(s.transcript, '\s+', ' ', 'g'), 180), ''), s.title),
+-    s.video_url,
+-    s.creator,
+-    s.category,
+-    nullif(s.transcript, '')
+-  from public.submissions s
+-  where s.id = submission_id
+-  returning id into new_id;
+-
+-  update public.submissions set status = 'approved' where id = submission_id;
+-  return new_id;
+-end;
+-$$;
+-
+--- Only the service role / dashboard should call this; keep it away from the anon and authenticated roles.
+-revoke execute on function public.publish_submission(uuid) from public, anon, authenticated;
+diff --git a/supabase/migrations/003_member_authoring.sql b/supabase/migrations/003_member_authoring.sql
+new file mode 100644
+index 0000000..f30189f
+--- /dev/null
++++ b/supabase/migrations/003_member_authoring.sql
+@@ -0,0 +1,92 @@
++-- ============================================================
++-- Witness Archive — migration 003: member authoring
++-- Run after 001 (and 002 if you ran it; this retires that queue).
++--
++-- Members now write and publish testimonies themselves:
++--   • author_id / is_anonymous / author_bio / experienced_on
++--   • series support: parts share a series_id, ordered by part_number
++--   • status: 'draft' (visible only to the author) or 'published'
++--   • updated_at maintained by trigger
++-- ============================================================
++
++-- ---------- 1. Retire the review queue from 002 (never used in production) ----------
++drop function if exists public.publish_submission(uuid);
++drop table if exists public.submissions;
++
++-- ---------- 2. New columns ----------
++alter table public.testimonies
++  add column if not exists author_id      uuid references auth.users(id) on delete set null,
++  add column if not exists is_anonymous   boolean not null default false,
++  add column if not exists author_bio     text,
++  add column if not exists experienced_on date,
++  add column if not exists series_id      uuid,
++  add column if not exists part_number    integer not null default 1 check (part_number >= 1),
++  add column if not exists status         text not null default 'published' check (status in ('draft', 'published')),
++  add column if not exists updated_at     timestamptz not null default now();
++
++-- Every testimony belongs to a series (its own id when it's standalone / Part 1).
++update public.testimonies set series_id = id where series_id is null;
++alter table public.testimonies alter column series_id set not null;
++alter table public.testimonies alter column series_id set default gen_random_uuid();
++
++create index if not exists testimonies_series_idx  on public.testimonies (series_id, part_number);
++create index if not exists testimonies_author_idx  on public.testimonies (author_id, updated_at desc);
++create index if not exists testimonies_status_idx  on public.testimonies (status, created_at desc);
++
++-- Keep series_id = id for standalone rows inserted without one.
++create or replace function public.testimonies_defaults()
++returns trigger language plpgsql as $$
++begin
++  if new.series_id is null then new.series_id := new.id; end if;
++  new.updated_at := now();
++  return new;
++end $$;
++
++drop trigger if exists testimonies_defaults_trg on public.testimonies;
++create trigger testimonies_defaults_trg
++  before insert or update on public.testimonies
++  for each row execute function public.testimonies_defaults();
++
++-- ---------- 3. Row Level Security ----------
++-- Public sees published rows only. Authors see and manage their own rows in any status.
++
++drop policy if exists "testimonies_public_read" on public.testimonies;
++create policy "testimonies_public_read"
++  on public.testimonies for select
++  to anon, authenticated
++  using (status = 'published');
++
++drop policy if exists "testimonies_author_read_own" on public.testimonies;
++create policy "testimonies_author_read_own"
++  on public.testimonies for select
++  to authenticated
++  using (auth.uid() = author_id);
++
++drop policy if exists "testimonies_author_insert" on public.testimonies;
++create policy "testimonies_author_insert"
++  on public.testimonies for insert
++  to authenticated
++  with check (auth.uid() = author_id);
++
++drop policy if exists "testimonies_author_update" on public.testimonies;
++create policy "testimonies_author_update"
++  on public.testimonies for update
++  to authenticated
++  using (auth.uid() = author_id)
++  with check (auth.uid() = author_id);
++
++drop policy if exists "testimonies_author_delete" on public.testimonies;
++create policy "testimonies_author_delete"
++  on public.testimonies for delete
++  to authenticated
++  using (auth.uid() = author_id);
++
++-- Comments on drafts would leak their existence; only allow commenting on published rows.
++drop policy if exists "comments_insert_own" on public.comments;
++create policy "comments_insert_own"
++  on public.comments for insert
++  to authenticated
++  with check (
++    auth.uid() = user_id
++    and exists (select 1 from public.testimonies t where t.id = testimony_id and t.status = 'published')
++  );
+-- 
+2.43.0
+

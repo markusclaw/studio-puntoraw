@@ -250,13 +250,14 @@ function startCamera(member){
   publisher=document.createElement('iframe');publisher.allow='camera; microphone; autoplay; fullscreen';publisher.title='Your camera and conversation';publisher.src=VDO_BASE+'/?'+q;
   els.cam.appendChild(publisher);els.preview.classList.add('hidden');els.camPh.classList.add('hidden');
 }
+let takeover=false;   // set when the seat is active elsewhere and the host chooses to take it over here
 function enter(){
   if(confirmed)return;
   NAME=els.nameInput.value.trim().slice(0,60);if(!NAME){els.nameInput.focus();return;}
   const code=CREW?id('hostCode').value:'';
   if(CREW&&!code){id('hostCode').focus();return;}
-  confirmed=true;els.enterBtn.disabled=true;id('pfHint').textContent=CREW?'Checking your seat…':'Connecting to the host…';
-  client=new RawRoomClient(ROOM,{...session,name:NAME,seat:CREW?SEAT:'',code,ready:false});
+  confirmed=true;els.enterBtn.disabled=true;id('pfHint').textContent=CREW?(takeover?'Taking the seat over here…':'Checking your seat…'):'Connecting to the host…';
+  client=new RawRoomClient(ROOM,{...session,name:NAME,seat:CREW?SEAT:'',code,ready:false,takeover});
   client.addEventListener('joined',e=>{
     if(CREW){
       sessionStorage.setItem('raw.host.identity',JSON.stringify({name:NAME,code}));
@@ -284,7 +285,18 @@ function enter(){
     if(!client.joined){ els.enterBtn.disabled=false; confirmed=false; els.preflight.classList.remove('hidden'); id('pfHint').textContent='Room service unreachable — check your connection and try again.'; return; }
     els.statusT.textContent='Reconnecting…';els.statusS.textContent='Camera stays live; reconnecting to the room…';
   });
-  client.addEventListener('fatal',e=>{stopPublisher();confirmed=false;els.enterBtn.disabled=false;els.preflight.classList.remove('hidden');id('pfHint').textContent=e.detail;});
+  client.addEventListener('fatal',e=>{stopPublisher();confirmed=false;els.enterBtn.disabled=false;els.preflight.classList.remove('hidden');
+    // Seat takeover: when this seat is active on another device, don't dead-end — offer to take it
+    // over here. The next Enter click re-joins with takeover set, which disconnects the other device.
+    if(CREW && client.failCode==='occupied'){
+      takeover=true;
+      els.enterBtn.textContent='Take over this seat here →';
+      id('pfHint').textContent='This seat is active on another device. Click to move it here — the other device will be disconnected.';
+    } else {
+      takeover=false;
+      id('pfHint').textContent=e.detail;
+    }
+  });
   client.connect();
 }
 els.enterBtn.addEventListener('click',enter);

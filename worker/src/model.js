@@ -55,6 +55,18 @@ export function makeSecrets() {
   return { roomPassword: hex(), viewerToken: hex() + hex() };   // 32 / 64 hex chars
 }
 
+// Seat takeover: a crew member (valid CREW_CODE already verified) moving devices — home → coffee
+// shop — should be able to claim THEIR seat on the new device instead of being walled out. Given
+// whether the seat is reserved by another session and whether a rival crew socket is live on it,
+// decide: 'blocked' (busy and the joiner didn't ask to take over — the accidental-double-join
+// guard), 'evict' (take over, and a live rival socket must be disconnected first), or 'ok' (free,
+// or taking over a stale reservation whose socket is already gone). Pure, so it is unit-tested.
+export function resolveSeatClaim({ reserved, hasRivals, takeover }) {
+  if ((reserved || hasRivals) && !takeover) return 'blocked';
+  if (hasRivals) return 'evict';
+  return 'ok';
+}
+
 // 3.1: which sockets may receive stream IDs (in `state`) and the roomPassword (on `joined`).
 // Crew always; a guest only once admitted; a viewer only if it presented a valid viewerToken
 // (recorded as attachment.viewerAuthed at join). Everyone else — pending, denied, unauthed

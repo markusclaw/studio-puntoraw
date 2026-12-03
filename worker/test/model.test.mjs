@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HOSTS, initialProgram, sanitizeProgram, controller, nextBadgeHolder, resolveJoinRole, makeSecrets, socketAuthed } from '../src/model.js';
+import { HOSTS, initialProgram, sanitizeProgram, controller, nextBadgeHolder, resolveJoinRole, makeSecrets, socketAuthed, resolveSeatClaim } from '../src/model.js';
 
 const crew = (id, seat, joinedAt, ready = true) => ({ id, role: 'crew', ready, seat, joinedAt });
 
@@ -192,4 +192,24 @@ test('socketAuthed: pending / unknown / null sockets get nothing', () => {
   assert.equal(socketAuthed({ pending: true }, {}), false);
   assert.equal(socketAuthed(null, {}), false);
   assert.equal(socketAuthed(undefined, undefined), false); // no guests map, no throw
+});
+
+// Seat takeover — a code-holder moving devices claims their own seat instead of being walled out.
+test('resolveSeatClaim: a free seat is ok', () => {
+  assert.equal(resolveSeatClaim({ reserved: false, hasRivals: false, takeover: false }), 'ok');
+});
+
+test('resolveSeatClaim: reserved/occupied without takeover is blocked (accidental double-join guard)', () => {
+  assert.equal(resolveSeatClaim({ reserved: true, hasRivals: false, takeover: false }), 'blocked');
+  assert.equal(resolveSeatClaim({ reserved: false, hasRivals: true, takeover: false }), 'blocked');
+  assert.equal(resolveSeatClaim({ reserved: true, hasRivals: true, takeover: false }), 'blocked');
+});
+
+test('resolveSeatClaim: takeover with a live rival evicts it', () => {
+  assert.equal(resolveSeatClaim({ reserved: true, hasRivals: true, takeover: true }), 'evict');
+  assert.equal(resolveSeatClaim({ reserved: false, hasRivals: true, takeover: true }), 'evict');
+});
+
+test('resolveSeatClaim: takeover of a stale reservation with no live socket just proceeds', () => {
+  assert.equal(resolveSeatClaim({ reserved: true, hasRivals: false, takeover: true }), 'ok');
 });
