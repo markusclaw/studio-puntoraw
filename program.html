@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>.RAW — Program</title>
 <style>
+html{color-scheme:dark} /* must match rawoverlay.html (and the console): a color-scheme mismatch makes Chrome paint an embedded iframe opaque — the full-frame #logo iframe would black out the program */
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0c0b0a;color:#ece7dd;font-family:monospace}
 :root{
@@ -71,4 +72,6 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0c0b0a;col
   </div>
 </div>
 <iframe id="logo" hidden title=".RAW overlay" allowtransparency="true" src="about:blank"></iframe>
-<script src="seatstate.js"></script><script src="room-client.js"></script><script src="program.js"></script></body></html>
+<!-- scripts carry the page's ?v= cache-bust through (the console adds one on localhost; prod revalidates via _headers) -->
+<script>(function(){var v=new URLSearchParams(location.search).get('v');var q=v?'?v='+encodeURIComponent(v):'';['seatstate.js','room-client.js','program.js'].forEach(function(f){document.write('<script src="'+f+q+'"><\/script>');});})();</script>
+</body></html>

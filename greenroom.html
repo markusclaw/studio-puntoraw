@@ -6,85 +6,106 @@
 <title>.RAW Sessions — Greenroom</title>
 <style>
 /* ============================================================
-   .RAW SESSIONS — Guest Greenroom (with pre-show preflight)
-   Stage 1: the guest checks camera, mic level, framing + name.
-   Stage 2: they publish into the room and wait to be admitted.
-   State is driven by the same Cloudflare Worker as the console.
+   .RAW SESSIONS — Greenroom (desk register, 2026-12-03)
+   Same hardware language as the console: bevelled panel, LCD readouts,
+   LED meter ladder, key-cap buttons. Stage 1 preflight → Stage 2 waiting.
    ============================================================ */
 :root{
-  --bg:#0c0b0a; --panel:#141312; --panel-2:#1a1917; --hair:rgba(255,255,255,.06);
-  --text:#ECE7DD; --muted:#8f877b; --soft:#5f5a52;
-  --accent:#C6763B; --ember:#D2542A; --rec:#E0483B; --ok:#6f9c5a;
+  --bg:#0a0a0b; --panel:#17181a; --panel-2:#101113; --well:#0b0b0c; --hair:rgba(255,255,255,.07);
+  --text:#ECE7DD; --muted:#8a8780; --soft:#5f5d58;
+  --accent:#C6763B; --ember:#D2542A; --rec:#E0483B; --ok:#6f9c5a; --lcd:#8ef0b0;
   --mono:"SFMono-Regular",Menlo,Monaco,Consolas,"Liberation Mono",monospace;
 }
 *{box-sizing:border-box}
+html{color-scheme:dark}
 html,body{height:100%;margin:0}
-body{
-  background:var(--bg);color:var(--text);font-family:var(--mono);
-  background-image:
-    radial-gradient(ellipse 70% 50% at 30% 40%, rgba(198,118,59,.05) 0%, transparent 100%),
-    radial-gradient(ellipse 60% 50% at 75% 70%, rgba(214,65,43,.04) 0%, transparent 100%);
-  display:grid;place-items:center;min-height:100dvh;-webkit-font-smoothing:antialiased;padding:20px;
-}
-.wrap{width:min(760px,calc(100vw - 32px));display:grid;gap:16px}
+body{background:var(--bg);color:var(--text);font-family:var(--mono);-webkit-font-smoothing:antialiased;
+  background-image:radial-gradient(ellipse 80% 60% at 50% 0%,rgba(255,255,255,.035),transparent 70%);
+  display:grid;place-items:start center;min-height:100dvh;padding:28px 16px 40px}
+.wrap{width:min(720px,100%);display:grid;gap:12px}
 
-.head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.brand{display:flex;align-items:center;gap:10px}
-.brand .dot{width:9px;height:9px;border-radius:50%;background:var(--rec);box-shadow:0 0 10px rgba(224,72,59,.5)}
-.brand .wm{font-size:16px;letter-spacing:.02em}
-.brand .wm .a{color:var(--accent)}
-.brand .sub{font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:var(--muted);margin-top:3px}
-.who{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--soft)}
-.who b{color:var(--text)}
+/* header strip */
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;height:40px;padding:0 14px;
+  background:linear-gradient(180deg,#1b1c1f,#131416);border:1px solid #050506;border-radius:4px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 1px 0 rgba(0,0,0,.8)}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.brand iframe{width:76px;height:24px;border:0;background:transparent;pointer-events:none;flex:0 0 auto}
+.brand .sub{font-size:9px;letter-spacing:.24em;text-transform:uppercase;color:var(--accent);text-shadow:0 1px 0 #000;
+  padding-left:12px;border-left:1px solid rgba(255,255,255,.12);box-shadow:-1px 0 0 #000;line-height:24px}
+.who{display:flex;align-items:center;gap:8px;font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);min-width:0}
+.who b{color:var(--lcd);font-weight:600;text-shadow:0 0 6px rgba(142,240,176,.45);padding:3px 7px;border-radius:2px;background:#061009;border:1px solid #040805;
+  box-shadow:inset 0 1px 4px rgba(0,0,0,.9);letter-spacing:.06em;text-transform:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 
-.cam{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000;
-  border:1px solid var(--hair);box-shadow:0 20px 60px rgba(0,0,0,.5)}
+/* the panel */
+.panel{padding:12px;background:linear-gradient(180deg,#1a1b1e,#121315);border:1px solid #050506;border-radius:5px;display:grid;gap:12px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07),inset 0 -1px 0 rgba(0,0,0,.6),0 24px 60px rgba(0,0,0,.55)}
+
+/* monitor */
+.cam{position:relative;aspect-ratio:16/9;border-radius:3px;overflow:hidden;background:#000;
+  border:1px solid #050506;box-shadow:inset 0 0 0 1px rgba(255,255,255,.04),inset 0 2px 10px rgba(0,0,0,.9)}
 .cam iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
 .cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);background:#000}
-.cam .placeholder{position:absolute;inset:0;display:grid;place-items:center;color:var(--soft);font-size:12px;letter-spacing:.06em;text-align:center;padding:24px}
+.cam .placeholder{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:11px;letter-spacing:.14em;text-transform:uppercase;text-align:center;padding:24px;
+  background:repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 3px)}
+.cam::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 60px rgba(0,0,0,.55)}
+.cam .tag{position:absolute;left:10px;top:10px;font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:#cfcac1;background:rgba(0,0,0,.6);padding:3px 7px;border-radius:2px;pointer-events:none}
 
 /* preflight */
-.pf{display:grid;gap:13px}
+.pf{display:grid;gap:12px}
 .metawrap{display:grid;gap:6px}
-.metawrap .lab{display:flex;justify-content:space-between;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
-.meter{height:8px;border-radius:5px;background:var(--panel-2);overflow:hidden}
-.meter span{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ok),var(--accent));transition:width 80ms linear}
+.metawrap .lab{display:flex;justify-content:space-between;font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.metawrap .lab #micHint{color:var(--lcd);text-shadow:0 0 6px rgba(142,240,176,.4)}
+.meter{height:12px;border-radius:2px;background:var(--well);border:1px solid #050506;box-shadow:inset 0 1px 4px rgba(0,0,0,.9);overflow:hidden;position:relative}
+.meter span{display:block;height:100%;width:0;background:linear-gradient(90deg,#4fc67a 0 70%,#f0c04a 70% 88%,#ff5a49 88%);transition:width 80ms linear}
+.meter::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 6px,var(--well) 6px 8px);pointer-events:none}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media(max-width:560px){.row{grid-template-columns:1fr}}
-.field{display:grid;gap:6px;min-width:0}
-.field label{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
-.field select,.field input{width:100%;background:var(--panel-2);border:0;border-radius:7px;color:var(--text);font-family:var(--mono);font-size:14px;padding:10px 11px}
-.field select:focus,.field input:focus{outline:1px solid var(--accent)}
-.enter{background:var(--accent);border:0;border-radius:8px;color:#1a120b;font-family:var(--mono);font-size:13px;letter-spacing:.1em;text-transform:uppercase;font-weight:600;padding:13px;cursor:pointer}
-.enter:hover{background:#d5843f}
+.field{display:grid;gap:5px;min-width:0}
+.field label{font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.field select,.field input{width:100%;height:36px;background:var(--well);border:1px solid #050506;border-radius:3px;color:var(--text);font-family:var(--mono);font-size:13px;padding:0 11px;
+  box-shadow:inset 0 1px 4px rgba(0,0,0,.9),0 1px 0 rgba(255,255,255,.05)}
+.field select{appearance:none;-webkit-appearance:none;padding-right:28px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23908c84'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center}
+.field input::placeholder{color:var(--soft)}
+.field select:focus,.field input:focus{outline:none;border-color:var(--accent);box-shadow:inset 0 1px 4px rgba(0,0,0,.9),0 0 0 1px rgba(198,118,59,.35)}
+.field input[readonly]{color:var(--lcd);text-shadow:0 0 6px rgba(142,240,176,.4)}
+.enter{height:44px;border:1px solid #5a3a0a;border-radius:3px;color:#1a120b;font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;cursor:pointer;
+  background:linear-gradient(180deg,#e0924a,#b8652c);text-shadow:0 1px 0 rgba(255,255,255,.25);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 -1px 0 rgba(0,0,0,.35),0 1px 1px rgba(0,0,0,.6)}
+.enter:hover{background:linear-gradient(180deg,#eb9c53,#c16e33)}
+.enter:active{background:linear-gradient(180deg,#a65a27,#b8652c);box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
+.enter:disabled{opacity:.55;cursor:default}
 .hint{font-size:11px;color:var(--muted);text-align:center;line-height:1.5}
 
-.status{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:12px;background:var(--panel);border:1px solid var(--hair)}
-.status .pip{width:10px;height:10px;border-radius:50%;flex:0 0 auto;background:var(--soft)}
-.status .pip.wait{background:var(--accent);animation:pulse 1.6s ease-in-out infinite}
-.status .pip.live{background:var(--ok)}
-.status .pip.off{background:var(--soft)}
-@keyframes pulse{50%{opacity:.35}}
+/* waiting */
+.status{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:3px;background:var(--well);border:1px solid #050506;box-shadow:inset 0 1px 4px rgba(0,0,0,.9)}
+.status .pip{width:10px;height:10px;border-radius:50%;flex:0 0 auto;background:radial-gradient(circle at 40% 35%,#4a4d52,#26282c);box-shadow:inset 0 1px 1px rgba(0,0,0,.8)}
+.status .pip.wait{background:radial-gradient(circle at 40% 35%,#ffc26b,#b86a12);box-shadow:0 0 8px rgba(255,170,60,.6);animation:pulse 1.6s steps(1,end) infinite}
+.status .pip.live{background:radial-gradient(circle at 40% 35%,#9ef0b8,#3f9a5f);box-shadow:0 0 8px rgba(79,198,122,.6)}
+.status .pip.off{background:radial-gradient(circle at 40% 35%,#4a4d52,#26282c)}
+@keyframes pulse{0%,65%{opacity:1}66%,100%{opacity:.4}}
 .status .txt{display:flex;flex-direction:column;gap:3px;min-width:0}
-.status .t{font-size:14px;color:var(--text)}
-.status .s{font-size:11px;color:var(--muted);letter-spacing:.02em}
-.status[data-state="admitted"]{border-color:rgba(111,156,90,.35);background:rgba(111,156,90,.06)}
+.status .t{font-size:13px;color:var(--lcd);text-shadow:0 0 6px rgba(142,240,176,.4);letter-spacing:.04em}
+.status .s{font-size:11px;color:var(--muted);letter-spacing:.02em;line-height:1.45}
+.status[data-state="admitted"] .t{color:#9ef0b8}
 .status[data-state="offline"]{opacity:.7}
 
-.foot{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--soft);text-align:center}
+.foot{font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--soft);text-align:center}
 .hidden{display:none!important}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="head">
-    <div class="brand"><span class="dot"></span><div><div class="wm"><span class="a">.RAW</span> SESSIONS</div><div class="sub">Greenroom</div></div></div>
+    <div class="brand"><iframe src="rawoverlay.html?pos=tl&margin=0&w=72&showtag=0&interval=30&opacity=1" tabindex="-1" aria-label=".RAW Sessions" scrolling="no"></iframe><span class="sub">Greenroom</span></div>
     <div class="who" id="who"></div>
   </div>
 
+  <div class="panel">
   <div class="cam" id="cam">
     <video id="preview" autoplay muted playsinline class="hidden"></video>
     <div class="placeholder" id="camPh">Starting camera…</div>
+    <span class="tag">Preview · mirrored</span>
   </div>
 
   <!-- Stage 1: preflight -->
@@ -97,7 +118,10 @@ body{
       <div class="field"><label>Camera</label><select id="camSel"><option value="">Default</option></select></div>
       <div class="field"><label>Microphone</label><select id="micSel"><option value="">Default</option></select></div>
     </div>
-    <div class="field"><label>Your name</label><input id="nameInput" type="text" maxlength="60" placeholder="e.g. Johnny" autocomplete="off" /></div>
+    <div class="row">
+      <div class="field"><label>Your name</label><input id="nameInput" type="text" maxlength="60" placeholder="e.g. Johnny" autocomplete="off" /></div>
+      <div class="field"><label>Email <span style="color:var(--soft);letter-spacing:.06em;text-transform:none">(optional · gets the session report)</span></label><input id="emailInput" type="email" maxlength="254" placeholder="you@example.com" autocomplete="email" /></div>
+    </div>
     <button class="enter" id="enterBtn" type="button">Enter greenroom &rarr;</button>
     <div class="hint" id="pfHint">Check your camera and mic look right, then enter. The host brings you on air when the show's ready — you'll wait here until then.</div>
   </div>
@@ -108,6 +132,8 @@ body{
       <span class="pip" id="pip"></span>
       <div class="txt"><div class="t" id="statusT">Connecting&hellip;</div><div class="s" id="statusS">Reaching the studio</div></div>
     </div>
+  </div>
+
   </div>
 
   <div class="foot">.RAW Sessions &middot; you'll go live when the host brings you on</div>
@@ -138,8 +164,10 @@ const els = {
   stage:id("stage"), status:id("status"), pip:id("pip"), statusT:id("statusT"), statusS:id("statusS")
 };
 
+els.who.innerHTML='Room <b>'+esc(ROOM)+'</b>'+(CREW?' <span>·</span> Seat <b>'+esc(SEAT)+'</b>':'');   // header readout: which room (and seat) this greenroom is for
 let NAME = (params.get("name")||"").trim().slice(0,60);
 if (NAME) els.nameInput.value = NAME;
+try{ const e=localStorage.getItem('raw.guest.email'); if(e) id('emailInput').value=e; }catch(_){}
 if(CREW){
   const names={rj:'RJ',greg:'Greg',rafa:'Rafa'};
   if(!names[SEAT]) location.replace('index.html?room='+encodeURIComponent(ROOM));
@@ -263,11 +291,12 @@ function enter(){
   const code=CREW?id('hostCode').value:'';
   if(CREW&&!code){id('hostCode').focus();return;}
   confirmed=true;els.enterBtn.disabled=true;id('pfHint').textContent=CREW?(takeover?'Taking the seat over here…':'Checking your seat…'):'Connecting to the host…';
-  client=new RawRoomClient(ROOM,{...session,name:NAME,seat:CREW?SEAT:'',code,ready:false,takeover});
+  const EMAIL=(id('emailInput').value||'').trim().slice(0,254); try{ if(EMAIL) localStorage.setItem('raw.guest.email',EMAIL); }catch(_){}
+  client=new RawRoomClient(ROOM,{...session,name:NAME,seat:CREW?SEAT:'',code,email:EMAIL,ready:false,takeover});
   client.addEventListener('joined',e=>{
     everJoined=true;
     if(CREW){
-      sessionStorage.setItem('raw.host.identity',JSON.stringify({name:NAME,code}));
+      sessionStorage.setItem('raw.host.identity',JSON.stringify({name:NAME,code,email:EMAIL}));   // the console's auto-rejoin carries the email too
       sessionStorage.setItem('raw.host.seat',SEAT);
       sessionStorage.setItem('raw.host.cam',els.camSel.selectedOptions[0]?.textContent||'');
       sessionStorage.setItem('raw.host.mic',els.micSel.selectedOptions[0]?.textContent||'');

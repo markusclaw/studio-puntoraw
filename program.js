@@ -82,7 +82,7 @@
  // decode scramble plays every time it is switched on), unloaded when off. Scaled from 1920×1080.
  function logoBug(on){
    const f=document.getElementById('logo'); if(!f)return;
-   if(on){ if(f.hidden){ f.src='rawoverlay.html?pos=br&w=260&margin=48&onload=1'; f.hidden=false; } logoScale(); }
+   if(on){ if(f.hidden){ f.src='rawoverlay.html?pos=br&w=130&margin=40&onload=1'; f.hidden=false; } logoScale(); }
    else if(!f.hidden){ f.hidden=true; f.src='about:blank'; }
  }
  function logoScale(){ const f=document.getElementById('logo'); if(!f||f.hidden)return; const r=container.getBoundingClientRect(); const k=Math.min(r.width/1920,r.height/1080)||1; f.style.transform='scale('+k+')'; f.style.left=((r.width-1920*k)/2)+'px'; f.style.top=((r.height-1080*k)/2)+'px'; }
@@ -169,7 +169,9 @@
    snowKick();
    const holdVisible=program.standby||!!fatalMsg||(interrupted&&monitor);   // audit 1.1: OBS (!monitor) shows the hold only for a real standby/fatal, never a transient control blip
    standby.hidden=!holdVisible; snowKick();
-   { const sb=document.getElementById('standby-brand'); if(sb){ if(holdVisible&&!sb.dataset.on){ sb.dataset.on='1'; sb.src='rawoverlay.html?pos=tl&margin=0&w=150&tagline=SESSIONS&interval=16&onload=1'; } else if(!holdVisible&&sb.dataset.on){ delete sb.dataset.on; sb.src='about:blank'; } } }   // standby wordmark = the animated .RAW> overlay, bronze, loaded only while standby is upmessage.textContent=fatalMsg||(program.standby?'Be right back':'Studio connection interrupted');logoBug(program.logo);
+   { const sb=document.getElementById('standby-brand'); if(sb){ if(holdVisible&&!sb.dataset.on){ sb.dataset.on='1'; sb.src='rawoverlay.html?pos=tl&margin=0&w=150&tagline=SESSIONS&interval=16&onload=1'; } else if(!holdVisible&&sb.dataset.on){ delete sb.dataset.on; sb.src='about:blank'; } } }   /* standby wordmark = the animated .RAW> overlay, loaded only while standby is up */
+   message.textContent=fatalMsg||(program.standby?'Be right back':'Studio connection interrupted');
+   logoBug(program.logo);
    // feature: show the session/episode metadata on the standby screen ("S2 · E14 · Title")
    const subEl=document.getElementById('standby-sub');
    if(subEl){const ep=program.episode||{};const line=[ep.season&&('S'+ep.season),ep.number&&('E'+ep.number),ep.title].filter(Boolean).join(' · ');subEl.textContent=line||'Standing by';}

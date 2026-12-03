@@ -16,11 +16,8 @@
 				<form class="room-gate__panel" id="room-form" autocomplete="off">
 					<div class="room-gate__brand">
 						<div class="raw-logo-gate">
-							<span class="raw-dot"></span>
-							<div>
-								<div class="raw-wordmark"><span class="accent">.RAW</span> SESSIONS</div>
-								<div class="raw-sub">LIVE STUDIO</div>
-							</div>
+							<iframe class="raw-brandframe raw-brandframe--gate" src="rawoverlay.html?pos=tl&margin=0&w=150&tagline=SESSIONS&interval=16&opacity=1" tabindex="-1" aria-label=".RAW Sessions" scrolling="no"></iframe>
+							<div class="raw-sub">LIVE STUDIO</div>
 						</div>
 					</div>
 
@@ -64,9 +61,8 @@
 				<!-- ── Top Bar ── -->
 				<header class="topbar">
 					<div class="topbar__identity">
-						<div class="raw-logo-small">
-							<span class="raw-dot"></span>
-							<span class="raw-wordmark-sm"><span class="accent">.RAW</span></span>
+						<div class="raw-logo-small" title=".RAW Sessions">
+							<iframe class="raw-brandframe raw-brandframe--nav" src="rawoverlay.html?pos=tl&margin=0&w=72&showtag=0&interval=30&opacity=1" tabindex="-1" aria-label=".RAW" scrolling="no"></iframe>
 						</div>
 						<div>
 							<div class="topbar__title" id="topbar-episode">Live Studio</div>
@@ -102,22 +98,32 @@
 					</div>
 					<div id="scene-list" class="scene-list" aria-live="polite"></div>
 
-					<!-- ── Live Transcript (in scenes panel) ── -->
-					<div class="transcript-section">
-						<div class="panel-heading">
-							<h2>Transcript</h2>
-							<div class="panel-heading__actions">
-								<select id="transcript-lang" class="raw-select">
-									<option value="es-MX">es-MX</option>
-									<option value="es-ES">es-ES</option>
-									<option value="en-US">en-US</option>
-								</select>
-								<button type="button" id="transcript-toggle" class="button button--secondary button--compact">Start</button>
-								<button type="button" id="transcript-download" class="button button--secondary button--compact" title="Download the shared transcript as text">↓ .txt</button>
-							</div>
+					<!-- ── Live Transcript (left rail; 2026-12-03 desk register) ── -->
+					<div class="transcript-section raw-tr">
+						<div class="raw-tr__head">
+							<span class="raw-led raw-tr__led" id="transcript-led" aria-hidden="true"></span>
+							<span class="raw-tr__title">Transcript</span>
+							<span class="raw-lcd raw-tr__status" id="transcript-status" aria-live="polite">STANDBY</span>
 						</div>
-						<div id="transcript-log" class="transcript-log" role="log" aria-live="polite">
-							<div class="transcript-empty">Starts automatically with the session. Everyone's lines appear here, tagged by name.</div>
+						<div class="raw-tr__keys">
+							<select id="transcript-lang" class="raw-tr__lang" title="Recognition language (your mic)">
+								<option value="es-MX">ES-MX</option>
+								<option value="es-ES">ES-ES</option>
+								<option value="en-US">EN-US</option>
+							</select>
+							<button type="button" id="transcript-toggle" class="raw-tr__key raw-tr__key--run" title="Start or stop transcribing your own mic (starts by itself with the session)">Start</button>
+							<button type="button" id="transcript-download" class="raw-tr__key" title="Download the shared transcript as text">↓ .TXT</button>
+						</div>
+						<div class="raw-tr__well">
+							<div id="transcript-log" class="transcript-log" role="log" aria-live="polite">
+								<div class="transcript-empty">Starts automatically with the session. Everyone's lines appear here, tagged by name.</div>
+							</div>
+							<div class="raw-tr__interim" id="transcript-interim" hidden></div>
+							<button type="button" class="raw-tr__jump" id="transcript-jump" hidden>↓ latest</button>
+						</div>
+						<div class="raw-tr__foot">
+							<span id="transcript-count">0 lines</span>
+							<span id="transcript-mode">auto · with session</span>
 						</div>
 					</div>
 				</aside>
@@ -452,6 +458,24 @@
 			let liveSession = false;
 
 			function ts(t){ return new Date(t).toLocaleTimeString('en-US', {hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit'}); }
+			// desk register: LED + LCD status, interim (in-progress) line, jump-to-latest, line counter
+			const led = document.getElementById('transcript-led'), lcd = document.getElementById('transcript-status');
+			const interim = document.getElementById('transcript-interim'), jump = document.getElementById('transcript-jump');
+			const count = document.getElementById('transcript-count'), modeEl = document.getElementById('transcript-mode');
+			const sec = document.querySelector('.transcript-section');
+			function setStatus(state, text){   // state: off | on | err
+				if (sec) sec.dataset.state = state;
+				if (led) led.dataset.state = state;
+				if (lcd) lcd.textContent = text;
+				document.body.dataset.transcript = state === 'on' ? 'on' : 'off';
+				btn.textContent = state === 'on' ? 'Stop' : 'Start';
+				btn.classList.toggle('on', state === 'on');
+			}
+			function setInterim(t){ if (!interim) return; interim.textContent = t; interim.hidden = !t; }
+			function updCount(){ if (count) count.textContent = entries.length + (entries.length === 1 ? ' line' : ' lines'); }
+			function atBottom(){ return log.scrollHeight - log.scrollTop - log.clientHeight < 60; }
+			log.addEventListener('scroll', () => { if (jump) jump.hidden = atBottom(); });
+			if (jump) jump.addEventListener('click', () => { log.scrollTop = log.scrollHeight; jump.hidden = true; });
 			function addLine(entry){
 				const empty = log.querySelector('.transcript-empty'); if (empty) empty.remove();
 				entries.push(entry);
@@ -460,10 +484,11 @@
 				const who = document.createElement('span'); who.className = 'transcript-who'; who.dataset.seat = entry.seat || 'guest'; who.textContent = (entry.name || 'Guest') + ':';
 				const when = document.createElement('span'); when.className = 'transcript-ts'; when.textContent = ts(entry.t);
 				line.append(when, ' ', who, ' ', document.createTextNode(entry.text));
-				const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+				const nearBottom = atBottom();
 				log.appendChild(line);
 				while (log.childElementCount > 300) log.removeChild(log.firstElementChild);   // DOM cap (freeze fix); `entries` keeps everything for download
-				if (nearBottom) log.scrollTop = log.scrollHeight;
+				if (nearBottom) log.scrollTop = log.scrollHeight; else if (jump) jump.hidden = false;
+				updCount();
 			}
 			// Lines arrive from the room (ours included — the worker echoes them tagged with our seat name).
 			window.addEventListener('raw-room-caption', e => { if (e.detail && e.detail.text) addLine(e.detail); });
@@ -486,15 +511,18 @@
 				recognition.interimResults = true;
 				recognition.lang = lang.value;
 				recognition.onresult = function(e) {
+					let partial = '';
 					for (let i = e.resultIndex; i < e.results.length; i++) {
 						const t = (e.results[i][0].transcript || '').trim();
-						if (e.results[i].isFinal && t) publish(t);
+						if (e.results[i].isFinal) { if (t) publish(t); } else partial += t + ' ';
 					}
+					setInterim(partial.trim());
 				};
 				recognition.onend = function() {
-					if (running) { try { recognition.start(); } catch (err) { running = false; btn.textContent = 'Start'; btn.classList.remove('button--danger-soft'); } }
+					setInterim('');
+					if (running) { try { recognition.start(); } catch (err) { running = false; setStatus('off', 'STANDBY'); } }
 				};
-				recognition.onerror = function(e) { const fatal = (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture'); if (fatal) { running = false; btn.textContent = 'Start'; btn.classList.remove('button--danger-soft'); }
+				recognition.onerror = function(e) { const fatal = (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture'); if (fatal) { running = false; setStatus('err', 'MIC ' + (e.error === 'audio-capture' ? 'MISSING' : 'BLOCKED')); setInterim(''); }
 					if (e.error !== 'no-speech' && e.error !== 'aborted') {
 						const line = document.createElement('div');
 						line.className = 'transcript-line transcript-line--error';
@@ -504,27 +532,132 @@
 				};
 				try { recognition.start(); } catch (err) { return; }
 				running = true;
-				btn.textContent = 'Stop';
-				btn.classList.add('button--danger-soft');
+				setStatus('on', 'LISTENING · ' + lang.value.toUpperCase());
 			}
 
 			function stop() {
 				running = false; autoStarted = false;
 				if (recognition) { try { recognition.stop(); } catch (err) {} }
-				btn.textContent = 'Start';
-				btn.classList.remove('button--danger-soft');
+				setInterim('');
+				setStatus('off', 'STANDBY');
 			}
+			setStatus('off', 'STANDBY'); updCount();
 
 			btn.addEventListener('click', function() {
 				if (running) { manualStop = liveSession; stop(); } else { manualStop = false; start(); }
+				if (modeEl) modeEl.textContent = liveSession ? (manualStop ? 'live · stopped by you' : 'live · auto') : 'auto · with session';
 			});
 			lang.addEventListener('change', function(){ if (running) { stop(); start(); } });
+
+			// ── END-OF-SESSION WRAP-UP: when the session flips live → ended on this console, a modal sums it
+			//    up (episode, times, duration, who spoke how much, first/last line) with the transcript and a
+			//    notes box; .TXT and COPY include the notes. Every console sees it, not only the controller.
+			let sessionStart = 0;
+			const roster = {};  let caps = {ai:false, mail:false}; let serverSummary = null;   // who was in the session (name → {email,role}), what the worker can do, cached AI summary
+			window.addEventListener('raw-room-state', e => {
+				const d=e.detail||{}; if (d.caps) caps=d.caps; if (d.summary) serverSummary=d.summary;
+				(d.members||[]).forEach(m => { if (!m || !m.name) return; const r=roster[m.name]||(roster[m.name]={email:'',role:m.role}); if (m.email) r.email=m.email; r.role=m.role; });
+			});
+			function fmtDur(ms){ ms=Math.max(0,ms|0); const h=Math.floor(ms/3600000), m=Math.floor(ms%3600000/60000), s=Math.floor(ms%60000/1000); return (h?h+'h ':'')+String(m).padStart(2,'0')+'m '+String(s).padStart(2,'0')+'s'; }
+			function sessionLines(){ return sessionStart ? entries.filter(x => (x.session||0) === sessionStart) : entries.slice(); }
+			function buildText(ep, lines, notes, startedAt, endedAt, summary){
+				const epl=[ep.season && ('S'+ep.season), ep.number && ('E'+ep.number), ep.title].filter(Boolean).join(' · ');
+				const head=['.RAW Sessions — session report', epl, 'Started: '+new Date(startedAt).toLocaleString(), 'Ended:   '+new Date(endedAt).toLocaleString(), 'Duration: '+fmtDur(endedAt-startedAt), ''];
+				if (summary) head.push('RESUMEN / SUMMARY', summary, '');
+				if (notes) head.push('NOTES', notes, '');
+				const by={}; lines.forEach(x=>{ by[x.name||'Guest']=(by[x.name||'Guest']||0)+1; });
+				head.push('SPEAKERS', ...Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([n,c])=>'  '+n+': '+c+' lines'), '', 'TRANSCRIPT ('+lines.length+' lines)');
+				return head.join('\n')+'\n'+lines.map(x => ts(x.t)+'  '+(x.name||'Guest')+':  '+x.text).join('\n')+'\n';
+			}
+			function showWrap(startedAt, endedAt){
+				document.querySelector('.raw-wrap')?.remove();
+				const st=(window.RawHost&&window.RawHost.snapshot&&window.RawHost.snapshot())||null; const ep=(st&&st.program&&st.program.episode)||{};
+				const lines=sessionLines(); const by={}; lines.forEach(x=>{ by[x.name||'Guest']=(by[x.name||'Guest']||0)+1; });
+				const max=Math.max(1,...Object.values(by));
+				const epl=[ep.season && ('S'+ep.season), ep.number && ('E'+ep.number)].filter(Boolean).join('');
+				const esc=v=>String(v||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+				const w=document.createElement('div'); w.className='raw-wrap'; w.setAttribute('role','dialog'); w.setAttribute('aria-modal','true'); w.setAttribute('aria-label','Session ended');
+				w.innerHTML=`<div class="raw-wrap__card">
+					<div class="raw-wrap__head"><span class="raw-led raw-wrap__led"></span><span class="raw-wrap__title">Session ended</span><span class="raw-lcd raw-wrap__ep">${esc(epl||'—')}</span><button type="button" class="raw-okey raw-wrap__x" aria-label="Close">✕</button></div>
+					<div class="raw-wrap__ttl">${esc(ep.title||'Untitled session')}</div>
+					<div class="raw-wrap__grid">
+						<div class="raw-wrap__cell"><span>Started</span><b>${esc(new Date(startedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))}</b></div>
+						<div class="raw-wrap__cell"><span>Ended</span><b>${esc(new Date(endedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))}</b></div>
+						<div class="raw-wrap__cell"><span>Duration</span><b>${esc(fmtDur(endedAt-startedAt))}</b></div>
+						<div class="raw-wrap__cell"><span>Transcript</span><b>${lines.length} lines</b></div>
+					</div>
+					<div class="raw-wrap__sec">Who spoke</div>
+					<div class="raw-wrap__bars">${Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([n,c])=>`<div class="raw-wrap__bar"><span class="raw-wrap__bn">${esc(n)}</span><i style="width:${Math.round(c/max*100)}%"></i><span class="raw-wrap__bc">${c}</span></div>`).join('')||'<div class="raw-wrap__none">No transcript lines were captured this session.</div>'}</div>
+					${lines.length?`<div class="raw-wrap__sec">Opened with</div><div class="raw-wrap__q">${esc(lines[0].name)}: ${esc(lines[0].text)}</div><div class="raw-wrap__sec">Closed with</div><div class="raw-wrap__q">${esc(lines[lines.length-1].name)}: ${esc(lines[lines.length-1].text)}</div>`:''}
+					<div class="raw-wrap__sec raw-wrap__sec--row">AI summary <small>(Workers AI · editable)</small><span class="raw-wrap__sp"></span><button type="button" class="raw-okey raw-wrap__gen" ${lines.length?'':'disabled'}>${caps.ai?'✦ Generate':'✦ AI not enabled'}</button></div>
+					<textarea class="raw-wrap__notes raw-wrap__sum" placeholder="${!lines.length?'No transcript was captured this session, so there is nothing to summarize. (The transcript starts with the session; check the mic was allowed.)':caps.ai?'Generating… the worker is reading the transcript and writing the overview, topics, quotes and follow-ups.':'Add [ai] binding=\"AI\" to worker/wrangler.toml and deploy to enable.'}"></textarea>
+					<div class="raw-wrap__sec">Participants <small>(emails are kept for next time)</small></div>
+					<div class="raw-wrap__people"></div>
+					<div class="raw-wrap__sec">Notes <small>(saved into the .txt)</small></div>
+					<textarea class="raw-wrap__notes" placeholder="Summary, follow-ups, what to cut…"></textarea>
+					<div class="raw-wrap__keys"><button type="button" class="raw-okey raw-okey--invite raw-wrap__pub" ${lines.length?'':'disabled'} title="Create the episode entry on puntoraw.org (as a draft) with the summary, topics, quote and transcript">⇪ Publish to puntoraw.org</button><button type="button" class="raw-okey raw-okey--invite raw-wrap__mail">✉ Email session</button><button type="button" class="raw-okey raw-wrap__dl">↓ Report .txt</button><button type="button" class="raw-okey raw-wrap__copy">⧉ Copy</button><span class="raw-wrap__sp"></span><button type="button" class="raw-okey raw-wrap__close">Close</button></div>
+					<div class="raw-wrap__status" hidden></div>
+				</div>`;
+				document.body.appendChild(w);
+				const notes=w.querySelector('.raw-wrap__notes:not(.raw-wrap__sum)'), sum=w.querySelector('.raw-wrap__sum'), gen=w.querySelector('.raw-wrap__gen'), status=w.querySelector('.raw-wrap__status'); const close=()=>w.remove();
+				const say=(t,bad)=>{ status.hidden=!t; status.textContent=t||''; status.dataset.bad=bad?'1':''; };
+				if (serverSummary && serverSummary.session===startedAt && serverSummary.text) sum.value=serverSummary.text;
+				// participants: everyone seen in the room this session + anyone who spoke; emails editable, saved to the worker's address book
+				lines.forEach(x=>{ const n=x.name||'Guest'; if(!roster[n]) roster[n]={email:'',role:x.seat&&x.seat!=='guest'&&x.seat!=='local'?'crew':'guest'}; });
+				const people=w.querySelector('.raw-wrap__people');
+				people.innerHTML=Object.entries(roster).map(([n,r])=>`<label class="raw-wrap__person"><input type="checkbox" class="raw-wrap__pick" ${r.email?'checked':''}><span class="raw-wrap__pn">${esc(n)}</span><small>${r.role==='crew'?'host':'guest'}</small><input type="email" class="raw-wrap__pe" placeholder="email…" value="${esc(r.email)}" data-name="${esc(n)}"></label>`).join('')||'<div class="raw-wrap__none">Nobody was in the room.</div>';
+				people.addEventListener('change',e=>{ const inp=e.target.closest('.raw-wrap__pe'); if(!inp) return; const n=inp.dataset.name, v=inp.value.trim(); roster[n].email=v; inp.closest('.raw-wrap__person').querySelector('.raw-wrap__pick').checked=!!v; window.RawHost?.send?.({type:'profile',name:n,email:v}); });
+				// AI summary
+				gen.addEventListener('click',()=>{ if(!caps.ai) return; gen.disabled=true; gen.textContent='✦ Thinking…'; say('Reading '+lines.length+' lines…'); window.RawHost?.send?.({type:'summarize',session:startedAt,force:!!sum.value.trim()}); });
+				const onSum=e=>{ const d=e.detail||{}; gen.disabled=false; gen.textContent='✦ Regenerate'; if(d.ok){ sum.value=d.text; say(d.cached?'Summary (cached).':'Summary ready — edit it if you like.'); } else say(d.error||'Summary failed.',true); };
+				window.addEventListener('raw-room-summary',onSum);
+				// email
+				const report=()=>buildText(ep,lines,notes.value.trim(),startedAt,endedAt,sum.value.trim());
+				const fname=('RAW session '+epl+' '+new Date(endedAt).toISOString().slice(0,10)+'.txt').replace(/\s+/g,' ');
+				w.querySelector('.raw-wrap__mail').addEventListener('click',()=>{
+					const to=[...people.querySelectorAll('.raw-wrap__person')].filter(p=>p.querySelector('.raw-wrap__pick').checked).map(p=>p.querySelector('.raw-wrap__pe').value.trim()).filter(Boolean);
+					if(!to.length) return say('Tick at least one participant with an email.',true);
+					const subject='.RAW Sessions — '+(epl?epl+' ':'')+(ep.title||'session')+' · report';
+					const body=(sum.value.trim()||'(no AI summary)')+'\n\n'+(notes.value.trim()?'NOTES\n'+notes.value.trim()+'\n\n':'')+'Duration '+fmtDur(endedAt-startedAt)+' · '+lines.length+' transcript lines (attached).\n\n— .RAW Sessions';
+					if(caps.mail){ say('Sending to '+to.length+'…'); window.RawHost?.send?.({type:'email',to,subject,text:body,transcript:report(),filename:fname}); }
+					else { const u='mailto:'+encodeURIComponent(to.join(','))+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body.slice(0,1800)+(body.length>1800?'\n…':'')+'\n\n(Attach the downloaded report .txt — mail drafts cannot carry attachments.)'); say('Opening a mail draft — attach the .txt report yourself (no mailer configured on the worker yet).'); window.open(u,'_self'); }
+				});
+				// publish → puntoraw.org (draft)
+				const pub=w.querySelector('.raw-wrap__pub');
+				pub.addEventListener('click',()=>{
+					if(!(ep.season&&ep.number)) return say('Fill SEASON and EPISODE in the session bar first — the site needs them to create the entry.',true);
+					if(!confirm('Create the entry for S'+ep.season+' E'+ep.number+' on puntoraw.org as a DRAFT?\n\nTitle: '+(ep.title||'Sesión S'+ep.season+' E'+ep.number)+'\nIncludes: summary, topics, quote, full transcript, duration.\nYou publish it from the site when it is reviewed.')) return;
+					pub.disabled=true; say('Publishing…'); window.RawHost?.send?.({type:'publish',session:startedAt,summary:sum.value.trim(),duration:fmtDur(endedAt-startedAt),status:'draft'});
+				});
+				const onPub=e=>{ const d=e.detail||{}; pub.disabled=false; if(d.ok){ pub.textContent='✓ '+(d.updated?'Updated':'Created')+' ('+d.status+')'; say('On the site as a '+d.status+': '+d.url); status.innerHTML='On the site as a '+esc(d.status)+': <a href="'+esc(d.url)+'" target="_blank" rel="noopener" style="color:#9ef0b8">'+esc(d.url)+'</a>'; } else say(d.error||'Publish failed.',true); };
+				window.addEventListener('raw-room-published',onPub);
+				const onMail=e=>{ const d=e.detail||{}; if(d.ok) say('Sent to '+(d.sent||[]).join(', ')); else if(d.error==='no-mailer') say('No mailer on the worker — use the mail draft, or set RESEND_API_KEY.',true); else say(d.error||'Email failed.',true); };
+				window.addEventListener('raw-room-emailed',onMail);
+				const _rm=w.remove.bind(w); w.remove=()=>{ window.removeEventListener('raw-room-summary',onSum); window.removeEventListener('raw-room-emailed',onMail); window.removeEventListener('raw-room-published',onPub); _rm(); };
+				w.querySelector('.raw-wrap__x').addEventListener('click',close); w.querySelector('.raw-wrap__close').addEventListener('click',close);
+				w.addEventListener('click',e=>{ if(e.target===w) close(); }); document.addEventListener('keydown',function k(e){ if(e.key==='Escape'){ close(); document.removeEventListener('keydown',k); } });
+				w.querySelector('.raw-wrap__dl').addEventListener('click',()=>{
+					const blob=new Blob([report()],{type:'text/plain;charset=utf-8'});
+					const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=fname; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+				});
+				w.querySelector('.raw-wrap__copy').addEventListener('click',async()=>{ try{ await navigator.clipboard.writeText(report()); say('Report copied.'); }catch(_){ say('Could not copy.',true); } });
+				if (caps.ai && lines.length && !sum.value) gen.click();   // kick the summary off right away — it's the thing everyone waits for
+			}
+			window.rawShowWrap = () => showWrap(sessionStart||Date.now()-1, Date.now());   // for testing / re-open
+			if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('wraptest')) {   // local dev preview of the wrap-up: ?wraptest=1
+				const t0=Date.now()-47*60000; sessionStart=t0; [['RJ','rj','Bueno, arrancamos. Bienvenidos a .RAW Sessions.'],['Greg','greg','Hoy hablamos de qué pasa con ustedes.'],['Rafa','rafa','Yo traigo tres puntos.'],['Greg','greg','Va, dale.'],['RJ','rj','Gracias a todos, nos vemos la próxima.']].forEach((l,i)=>addLine({t:t0+i*9*60000,name:l[0],seat:l[1],text:l[2],session:t0}));
+				caps={ai:true,mail:false}; roster['RJ']={email:'rj@example.com',role:'crew'}; roster['Greg']={email:'',role:'crew'}; roster['Rafa']={email:'rafa@example.com',role:'crew'}; roster['Johnny']={email:'',role:'guest'};
+				setTimeout(()=>showWrap(t0, Date.now()), 800);
+			}
 
 			// Auto start/stop with the session (controller's Start session / End session).
 			window.addEventListener('raw-room-state', e => {
 				const live = !!(e.detail && e.detail.program && e.detail.program.session && e.detail.program.session.live);
+				if (live) sessionStart = (e.detail.program.session.startedAt || sessionStart || Date.now());
+				if (!live && liveSession && sessionStart) { const s0=sessionStart; setTimeout(()=>showWrap(s0, Date.now()), 250); }   // live → ended on this console: wrap it up
 				if (live && !liveSession) { manualStop = false; }           // a NEW session clears a previous manual stop
 				liveSession = live;
+				if (modeEl) modeEl.textContent = live ? (manualStop ? 'live · stopped by you' : 'live · auto') : 'auto · with session';
 				if (live && !running && !manualStop) { start(); autoStarted = true; }
 				if (!live && running && autoStarted) stop();
 			});
@@ -567,24 +700,55 @@
 			hb.addEventListener('click',e=>{e.stopPropagation();const o=hp.hidden;hp.hidden=!o;hb.setAttribute('aria-expanded',String(o));});
 			document.addEventListener('click',e=>{if(!hp.hidden&&!out.querySelector('.raw-obshelp').contains(e.target))closeHelp();});
 			document.addEventListener('keydown',e=>{if(e.key==='Escape')closeHelp();});
-			const scene=document.getElementById('copy-scene-top'); if(scene){ out.querySelector('.raw-olink--scene').appendChild(scene); const l=scene.querySelector('.topbar__scene-label'); if(l) l.textContent='OBS'; scene.title='The OBS Browser Source link (your stream link) — click to copy'; }
+			const scene=document.getElementById('copy-scene-top'); if(scene){ out.querySelector('.raw-olink--scene').appendChild(scene); const l=scene.querySelector('.topbar__scene-label'); if(l) l.textContent='Stream · OBS'; scene.title='Your stream link — paste it into the OBS Browser Source (1920×1080). Click to copy'; }
 			// --- row 3: ROOM — invite link + room password in the open (the Room popover, flattened)
 			const inv=document.createElement('div'); inv.className='raw-roombar'; inv.setAttribute('aria-label','Room links');
 			inv.innerHTML='<span class="raw-outgrp__lab">Room</span>'+
 				'<div class="raw-olink"><span class="raw-olink__k">Invite</span><span class="raw-olink__v" id="invite-link-top" title="Guest invite link — click to copy">—</span><button type="button" class="raw-okey raw-okey--icon" data-click="copy-invite" title="Copy invite link" aria-label="Copy invite link"><i class="las la-copy"></i></button></div>'+
-				'<div class="raw-olink raw-olink--pw"><span class="raw-olink__k">Password</span><span class="raw-olink__v raw-olink__v--pw" id="room-password-top" title="Room password — click to copy">—</span><button type="button" class="raw-okey raw-okey--icon raw-pwreveal" aria-pressed="false" title="Show password" aria-label="Show password"><i class="las la-eye"></i></button><button type="button" class="raw-okey raw-okey--icon" data-click="copy-password" title="Copy room password" aria-label="Copy room password"><i class="las la-key"></i></button></div>';
-			ses.after(inv);
+				'<div class="raw-olink raw-olink--pw"><span class="raw-olink__k">Password</span><span class="raw-olink__v raw-olink__v--pw" id="room-password-top" title="Room password — click to copy">—</span><button type="button" class="raw-okey raw-okey--icon raw-pwreveal" aria-pressed="false" title="Show password" aria-label="Show password"><i class="las la-eye"></i></button><button type="button" class="raw-okey raw-okey--icon" data-click="copy-password" title="Copy room password" aria-label="Copy room password"><i class="las la-key"></i></button></div>'+
+				'<button type="button" class="raw-okey raw-okey--invite" id="copy-invite-all" title="Copy a ready-to-send invite: link, room, password and the 3 steps to get in — paste into WhatsApp or email"><i class="las la-share"></i>Invite</button>'+
+				'<button type="button" class="raw-okey raw-okey--danger raw-arm" id="room-reset" data-arm="idle" title="Guarded: click to ARM, then press and HOLD for 2 s. Disconnects everyone, regenerates the password and the OBS stream link, clears layout, levels, episode and transcript."><span class="raw-arm__fill"></span><i class="las la-redo-alt raw-arm__ico"></i><span class="raw-arm__lbl">Reset room</span></button>';
+			ses.after(inv);   // row 3: ROOM — the header stays identity + control; nothing gets crammed
+			// --- reset: controller-only (mirrors the badge), confirm lives in host.js
+			// Guarded switch (no one-click resets): click = ARM (amber, 6 s), then press-and-HOLD 2 s to fire.
+			// Releasing early or waiting out the arm window drops it back to idle. The confirm in host.js is
+			// skipped — the hold IS the confirmation — except while the session is live.
+			const rst=inv.querySelector('#room-reset'), lbl=rst.querySelector('.raw-arm__lbl');
+			const HOLD=2000, ARM=6000; let armT=null, holdT=null;
+			const setArm=(st,txt)=>{ rst.dataset.arm=st; lbl.textContent=txt; };
+			// nest it with the other exit action: an icon key beside LEAVE in the right cluster; it only grows a label once armed
+			(function dock(){ const chip=document.getElementById('room-copy'); if(chip) chip.after(rst); else setTimeout(dock,400); })();   // sits right after the room name: the thing it renews
+			const disarm=()=>{ clearTimeout(armT); clearTimeout(holdT); armT=holdT=null; setArm('idle','Reset room'); };
+			rst.addEventListener('click',()=>{ if(rst.dataset.arm!=='idle') return; setArm('armed','Armed · hold'); window.rawToast?.('Armed. Press and hold RESET for 2 s to wipe the room — everyone is disconnected and the password + OBS link change.'); armT=setTimeout(disarm,ARM); });
+			const down=e=>{ if(rst.dataset.arm!=='armed') return; e.preventDefault(); clearTimeout(armT); setArm('holding','Hold…'); holdT=setTimeout(()=>{ setArm('fired','Resetting'); window.RawHost?.resetRoom(true); setTimeout(disarm,3000); },HOLD); };
+			const up=()=>{ if(rst.dataset.arm==='holding'){ clearTimeout(holdT); holdT=null; setArm('armed','Armed · hold'); armT=setTimeout(disarm,ARM); } };
+			rst.addEventListener('pointerdown',down); rst.addEventListener('pointerup',up); rst.addEventListener('pointerleave',up); rst.addEventListener('pointercancel',up);
+			rst.addEventListener('keydown',e=>{ if(e.key===' '||e.key==='Enter'){ if(rst.dataset.arm==='armed'&&!e.repeat) down(e); } if(e.key==='Escape') disarm(); });
+			rst.addEventListener('keyup',e=>{ if(e.key===' '||e.key==='Enter') up(); });
+			setInterval(()=>{ const can=!!(window.rawCanControl&&window.rawCanControl()); if(rst.disabled===can) rst.disabled=!can; },800);
 			// --- mirrors
 			const lcd=inv.querySelector('#invite-link-top'), src=document.getElementById('invite-link');
 			const pwl=inv.querySelector('#room-password-top'), pws=document.getElementById('room-password-display'), rev=inv.querySelector('.raw-pwreveal'); let shown=false;
 			const ost=document.getElementById('output-status'), oled=out.querySelector('.raw-outstate'), otxt=out.querySelector('.raw-outstate__txt');
 			const sync=()=>{ if(src && src.value && lcd.textContent!==src.value) lcd.textContent=src.value;
-				if(pws){ const v=pws.value||''; const show=(!v||/no password/i.test(v))?'— none —':(shown?v:'•'.repeat(Math.min(24,v.length))); if(pwl.textContent!==show) pwl.textContent=show; }
+				if(pws){ const v=pws.value||''; const show=(!v||/no password/i.test(v))?'— none —':(shown?v:'•'.repeat(Math.min(10,v.length))); if(pwl.textContent!==show) pwl.textContent=show; }
 				if(ost){ const v=ost.querySelector('.output-status__value'); const t=v?v.textContent.trim():''; if(t&&otxt.textContent!==t) otxt.textContent=t; oled.dataset.state=ost.dataset.state||'idle'; } };
 			rev.addEventListener('click',()=>{shown=!shown;rev.setAttribute('aria-pressed',String(shown));rev.title=shown?'Hide password':'Show password';rev.querySelector('i').className=shown?'las la-eye-slash':'las la-eye';sync();});
 			window.addEventListener('raw-program-rendered', sync); setInterval(sync, 1500); sync();
 			for(const el of [out,inv]) el.addEventListener('click', e=>{ const b=e.target.closest('[data-click]'); if(b) document.getElementById(b.dataset.click)?.click(); });
 			lcd.addEventListener('click', ()=>document.getElementById('copy-invite')?.click());
+			// COPY INVITE: one paste with everything a guest needs (link · room · password · how to get in)
+			const all=inv.querySelector('#copy-invite-all');
+			all.addEventListener('click', async ()=>{
+				const link=(src&&src.value)||'', pw=(pws&&pws.value&&!/no password/i.test(pws.value))?pws.value:'';
+				const st=window.RawHost?.snapshot?.(); const ep=st?.program?.episode||{}; const room=new URLSearchParams(location.search).get('room')||'';
+				const epl=[ep.season&&('S'+ep.season),ep.number&&('E'+ep.number),ep.title&&('"'+ep.title+'"')].filter(Boolean).join(' ');
+				const txt=['.RAW Sessions — you\'re invited to the studio'+(epl?' · '+epl:''),'',
+					'Join here: '+link, 'Room: '+room, pw?'Password: '+pw:'Password: (none)','',
+					'How to get in:','1. Open the link in Chrome (laptop or phone)','2. Type your name and the password','3. Allow camera + mic, then "Enter" — a host lets you on stage',''].join('\n');
+				try{ await navigator.clipboard.writeText(txt); window.rawToast?.('Invite copied — paste it into WhatsApp or email.'); all.innerHTML='✓ Copied'; setTimeout(()=>all.innerHTML='<i class="las la-share"></i>Invite',1800); }
+				catch(e){ window.rawToast?.('Could not copy — select the text below'); prompt('Copy this invite:', txt); }
+			});
 			pwl.addEventListener('click', ()=>document.getElementById('copy-password')?.click());
 		})();
 		</script>
@@ -951,6 +1115,7 @@
         var b=document.createElement('button'); b.type='button'; b.className='raw-mode';
         b.dataset.mode=d[0]; b.dataset.preset=d[2]; b.textContent=d[1]; b.setAttribute('aria-pressed','false');   // audit 4.1: pressed state is derived from the room snapshot below, never hard-coded/optimistic
         b.addEventListener('click',function(){ setMode(d[0],d[2]); });
+        if(d[0]==='spotlight') b.title='One host full-frame. Press again to cycle through the hosts who are here. ★ on a crew card picks a specific person.';
         wrap.appendChild(b);
       });
       actions.insertBefore(wrap, actions.firstChild);
@@ -971,12 +1136,29 @@
       app.applyPreset('grid');                          // populate items from crew
       sc=activeScene(st);
       var n={spotlight:1,duo:2,triple:3}[mode]||1;
-      var items=(sc.layout||[]).slice(0,n);
+      var all=(sc.layout||[]).slice();
+      // Spotlight used to take slot 0 (always RJ) whether or not he was there. Now: present hosts first
+      // (anyone connected to the room), and pressing SPOTLIGHT again cycles to the next present host.
+      // The ★ on a crew card still spotlights that specific person.
+      if(mode==='spotlight'){
+        var snap=(window.RawHost&&window.RawHost.snapshot&&window.RawHost.snapshot())||null;
+        var here={}; ((snap&&snap.members)||[]).forEach(function(m){ if(m.role==='crew'||m.admitted) here[(m.slot||1)-1]=true; });
+        var present=all.filter(function(it){return here[it.slot];}); if(!present.length) present=all;
+        var prevSc=activeScene(st), prev=(window.__rawPrevLayout&&window.__rawPrevLayout.length===1)?window.__rawPrevLayout[0]:null;
+        var k=-1; if(prev) present.forEach(function(it,i){ if(it.slot===prev.slot) k=i; });
+        var pick=present[(k+1)%present.length];
+        all=[pick].concat(all.filter(function(it){return it!==pick;}));
+      }
+      var items=all.slice(0,n);
       var R=edgeRects(mode, items.length);
       sc.layout=items.map(function(it,i){return Object.assign({},it,{x:R[i].x,y:R[i].y,w:R[i].w,h:R[i].h,z:i+1,cover:true});});
       if(app.activateScene) app.activateScene(sc.id);
       // audit 4.1: no optimistic press — the snapshot listener below reflects the acknowledged room.
     }
+    window.addEventListener('raw-program-rendered', function(e){   // remember the acknowledged layout so SPOTLIGHT can cycle from it
+      var st=e.detail&&e.detail.program; var sc=st&&(st.scenes||[]).find(function(x){return x.id===st.activeSceneId;});
+      window.__rawPrevLayout=(sc&&sc.layout)?sc.layout.map(function(b){return {slot:b.slot};}):[];
+    });
     window.rawSetMode=setMode;
 
     // audit 4.1: derive the pressed mode purely from the acknowledged room layout (box count + the

@@ -3126,3 +3126,195 @@ body[data-program-standby="true"] .raw-onair-standby{display:flex}
   .program-panel .stage-aspect{width:var(--stage-w,100%)!important;max-width:100%!important;height:auto!important;aspect-ratio:16/9;flex:0 0 auto}
 }
 
+
+/* ── brand: animated .RAW> overlay in the header and gate (replaces the orange dot lockup) ── */
+.raw-brandframe{display:block;border:0;background:transparent;pointer-events:none;overflow:hidden}
+.raw-brandframe--nav{width:76px;height:24px}
+.raw-brandframe--gate{width:200px;height:60px;margin-bottom:6px}
+.raw-logo-small{gap:0}
+.raw-logo-gate{display:block}
+
+/* ── double-name fix: the stage overlay used to paint its own small "Greg" chip over the monitor's
+   nameplate whenever the session wasn't live (the live-mode rule above only hid it on air). The
+   layout boxes are preset-locked and program.html draws the names underneath in every mode, so the
+   overlay copy is never needed. ── */
+#studio-root .stage-overlay .layout-box__label{display:none!important}
+
+/* ── ROOM bar: reset key (right-aligned, red-cap) ── */
+.raw-roombar__sp{flex:1 1 auto}
+.raw-okey--danger{border-color:#2a0d0a;color:#ffb3aa;background:linear-gradient(180deg,#4a1a14,#2d100c);text-transform:uppercase;letter-spacing:.08em;font-size:10px}
+.raw-okey--danger:hover{background:linear-gradient(180deg,#5c2119,#36130e)}
+.raw-okey--danger:disabled{opacity:.35;cursor:default}
+
+/* ── header identity: one rack-line instead of a two-line stack beside the mark.
+   logo │ LIVE STUDIO · [room]  — all centred on a 24px line, hairline divider between mark and text ── */
+.topbar__identity{gap:14px}
+.topbar__identity>div:not(.raw-logo-small){display:flex;align-items:center;gap:10px;height:24px;padding-left:14px;border-left:1px solid rgba(255,255,255,.12);box-shadow:-1px 0 0 #000}
+.topbar__title{font-family:var(--mono,ui-monospace,monospace);font-size:10px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:#a8a49b;line-height:1}
+.topbar .topbar__room{margin:0;line-height:1;height:20px;display:inline-flex;align-items:center}
+
+/* ── header = ROOM segment: [.RAW> │ LIVE STUDIO [room] │ INVITE ▭ ⧉  PASSWORD ▭ 👁 🔑 │ RESET]  ·  right: tally │ control │ you · pass · leave · connected
+   The third bar is folded into the header: one console strip, hairline dividers between segments, no dead row. ── */
+.studio-workspace{grid-template-rows:56px auto 1fr}
+.topbar{gap:14px}
+.topbar__identity{flex:1 1 auto;min-width:0}
+.topbar__identity .raw-roombar{flex:1 1 auto;min-width:0;height:24px;padding:0 0 0 14px;gap:10px;background:none;border-bottom:0;
+  border-left:1px solid rgba(255,255,255,.12);box-shadow:-1px 0 0 #000}
+.topbar__identity .raw-roombar .raw-outgrp__lab{display:none}
+.topbar__identity .raw-roombar .raw-olink{flex:1 1 120px;max-width:520px}
+.topbar__identity .raw-roombar .raw-olink .raw-olink__v{flex:1 1 auto;max-width:none}
+.topbar__identity .raw-roombar .raw-olink--pw{flex:0 1 auto}
+.topbar__identity .raw-roombar .raw-olink--pw .raw-olink__v{min-width:120px;max-width:220px}
+.topbar__identity .raw-roombar__sp{flex:0 0 4px;height:24px;margin-left:4px;border-left:1px solid rgba(255,255,255,.12);box-shadow:-1px 0 0 #000}
+.topbar__status{flex:0 0 auto}
+@media (max-width:1760px){ .raw-host-controls .rh-you{display:none} }               /* YOU: GREG duplicates the CONTROL/GREG readout */
+@media (max-width:1500px){ .topbar__identity .raw-roombar .raw-olink--pw .raw-olink__v{min-width:90px;max-width:140px} .topbar__identity .raw-roombar .raw-olink{max-width:360px} }
+.topbar__identity>div:not(.raw-logo-small):not(.raw-roombar){flex:0 0 auto;white-space:nowrap}
+.topbar__identity .raw-roombar .raw-olink{max-width:640px}
+
+/* ══════════ LEFT RAIL = TRANSCRIPT (desk register, 2026-12-03) ══════════
+   The MARKUS heading is retired; the rail is the transcript module: LED + LCD status strip,
+   a key row (LANG / START / .TXT), an LCD well for the log that fills the rail, interim line,
+   jump-to-latest pill, and a footer readout (line count · auto mode). */
+.scenes-panel[data-role="markus"]>.panel-heading:first-child{display:none!important}
+.scenes-panel[data-role="markus"]{display:flex!important;flex-direction:column;min-height:0}
+.scenes-panel[data-role="markus"] .raw-tr{flex:1 1 auto}
+.raw-tr{display:flex;flex-direction:column;min-height:0;height:100%;border-top:0;padding:10px 12px 12px;gap:8px}
+.raw-tr__head{display:flex;align-items:center;gap:8px;height:24px}
+.raw-tr__title{font-family:var(--mono,ui-monospace,monospace);font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:var(--bronze,#C6763B);text-shadow:0 1px 0 #000;flex:0 0 auto}
+.raw-tr__status{flex:1 1 auto;min-width:0;text-align:left;height:22px;line-height:16px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+  background:#061009;border:1px solid #040805;border-radius:3px;box-shadow:inset 0 1px 4px rgba(0,0,0,.9),inset 0 0 14px rgba(79,198,122,.06)}
+.raw-tr[data-state="off"] .raw-tr__status{color:#3d6b4c;text-shadow:none}
+.raw-tr[data-state="err"] .raw-tr__status{color:#ff8f84;text-shadow:0 0 6px rgba(255,143,132,.45);background:#120807;border-color:#0a0403}
+.raw-tr__led[data-state="on"]{background:radial-gradient(circle at 40% 35%,#ff8a7c,#c9382b);box-shadow:0 0 8px rgba(224,72,59,.7),inset 0 1px 1px rgba(255,255,255,.3);animation:raw-tr-blink 1.6s steps(1,end) infinite}
+.raw-tr__led[data-state="err"]{background:radial-gradient(circle at 40% 35%,#ffc26b,#b86a12);box-shadow:0 0 8px rgba(255,170,60,.6)}
+@keyframes raw-tr-blink{0%,70%{opacity:1}71%,100%{opacity:.45}}
+.raw-tr__keys{display:flex;gap:6px;align-items:center}
+.raw-tr__lang,.raw-tr__key{height:24px;border:1px solid #0b0b0c;border-radius:3px;background:linear-gradient(180deg,#2d3035,#212428);color:#d6d3cc;cursor:pointer;
+  font-family:var(--mono,ui-monospace,monospace);font-size:9px;letter-spacing:.1em;text-transform:uppercase;text-shadow:0 1px 0 #000;padding:0 10px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),inset 0 -1px 0 rgba(0,0,0,.5),0 1px 1px rgba(0,0,0,.6)}
+.raw-tr__lang{appearance:none;-webkit-appearance:none;flex:0 0 auto;padding-right:20px;
+  background-image:linear-gradient(180deg,#2d3035,#212428),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23908c84'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:0 0,right 7px center;background-size:100% 100%,8px 5px}
+.raw-tr__key:hover,.raw-tr__lang:hover{background:linear-gradient(180deg,#34373d,#262a2e)}
+.raw-tr__key:active{background:linear-gradient(180deg,#17191b,#1d1f22);box-shadow:inset 0 2px 4px rgba(0,0,0,.7)}
+.raw-tr__key--run{flex:1 1 auto}
+.raw-tr__key--run.on{background:linear-gradient(180deg,#ff6a5c,#c9382b);border-color:#5e1a13;color:#1a0806;text-shadow:0 1px 0 rgba(255,255,255,.25);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 -1px 0 rgba(0,0,0,.35),0 0 8px rgba(224,72,59,.45)}
+.raw-tr__well{position:relative;flex:1 1 auto;min-height:120px;display:flex;flex-direction:column;
+  background:#09090a;border:1px solid #050506;border-radius:3px;box-shadow:inset 0 1px 6px rgba(0,0,0,.9),0 1px 0 rgba(255,255,255,.04);overflow:hidden}
+.raw-tr .transcript-log{flex:1 1 auto;min-height:0;max-height:none;margin:0!important;padding:8px 10px;border:0;border-radius:0;background:transparent;
+  font-family:var(--mono,ui-monospace,monospace);font-size:11px;line-height:1.5;overscroll-behavior:contain}
+.raw-tr .transcript-line{display:grid;grid-template-columns:auto 1fr;column-gap:8px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.04);animation:raw-tr-in .25s ease both}
+.raw-tr .transcript-line>.transcript-ts{grid-row:1/3;color:#4f4d48;font-size:9px;margin:0;padding-top:2px;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.raw-tr .transcript-line>.transcript-who{font-size:9px;letter-spacing:.14em;text-transform:uppercase;margin:0}
+.raw-tr .transcript-line{color:#cfcac1}
+.raw-tr .transcript-line--error{display:block;color:#ffb3aa}
+@keyframes raw-tr-in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+.raw-tr .transcript-empty{font-style:normal;color:#4f4d48;font-size:10px;line-height:1.5;letter-spacing:.02em}
+.raw-tr__interim{flex:0 0 auto;padding:6px 10px;border-top:1px dashed rgba(255,255,255,.08);color:#8ef0b0;font-family:var(--mono,ui-monospace,monospace);font-size:11px;line-height:1.4;opacity:.75;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
+.raw-tr__interim::before{content:"▸ ";color:#3d6b4c}
+.raw-tr__jump{position:absolute;right:8px;bottom:8px;height:20px;padding:0 8px;border-radius:10px;border:1px solid #0b0b0c;background:linear-gradient(180deg,#2d3035,#212428);color:#d6d3cc;
+  font-family:var(--mono,ui-monospace,monospace);font-size:9px;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.6)}
+.raw-tr__foot{display:flex;justify-content:space-between;gap:8px;font-family:var(--mono,ui-monospace,monospace);font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:#5f5d58}
+.raw-tr__foot #transcript-count{color:#8a8780}
+
+/* ── guarded RESET switch: idle → ARMED (amber, 6 s) → HOLD 2 s (red fill sweeps) → fired ── */
+.raw-arm{position:relative;overflow:hidden;min-width:112px;user-select:none;-webkit-user-select:none;touch-action:none}
+.raw-arm__lbl{position:relative;z-index:1}
+.raw-arm__fill{position:absolute;inset:0;width:0;background:linear-gradient(180deg,#ff6a5c,#c9382b);pointer-events:none}
+.raw-arm[data-arm="armed"]{border-color:#5a3a0a;color:#ffd27a;background:linear-gradient(180deg,#4a3410,#2d1f08);box-shadow:inset 0 1px 0 rgba(255,255,255,.15),0 0 10px rgba(255,170,60,.35);animation:raw-arm-pulse 1s steps(1,end) infinite}
+@keyframes raw-arm-pulse{0%,60%{filter:none}61%,100%{filter:brightness(.7)}}
+.raw-arm[data-arm="holding"]{animation:none;color:#fff}
+.raw-arm[data-arm="holding"] .raw-arm__fill{width:100%;transition:width 2s linear}
+.raw-arm[data-arm="fired"]{color:#1a0806;background:linear-gradient(180deg,#ff6a5c,#c9382b);border-color:#5e1a13}
+
+/* ── COPY INVITE key (header, after the password readout): the one-paste invite ── */
+.raw-okey--invite{border-color:#0a2a16;color:#9ef0b8;background:linear-gradient(180deg,#153d25,#0d2617);white-space:nowrap}
+.raw-okey--invite:hover{background:linear-gradient(180deg,#1b4b2e,#11301d)}
+.topbar__identity .raw-roombar .raw-olink:not(.raw-olink--pw) .raw-olink__v{min-width:110px}
+@media (max-width:1560px){ .topbar__identity .raw-roombar [data-click="copy-invite"]{display:none} }   /* the readout itself copies on click; COPY INVITE covers the rest */
+
+/* ── header housekeeping (2026-12-03): every px in the room segment goes to the readouts.
+   · LIVE STUDIO text retired — the mark says it; the room chip stands alone beside the logo
+   · per-field copy icons retired — clicking a readout copies it (tooltips say so); eye stays for the password
+   · COPY INVITE → compact "⇪ INVITE" key; password mask capped at 10 dots ── */
+.topbar__title{display:none}
+.topbar__identity .raw-roombar [data-click="copy-invite"],
+.topbar__identity .raw-roombar [data-click="copy-password"]{display:none!important}
+.topbar__identity .raw-roombar .raw-olink:not(.raw-olink--pw) .raw-olink__v{min-width:170px}
+.topbar__identity .raw-roombar .raw-olink--pw .raw-olink__v{min-width:96px;max-width:150px}
+.raw-okey--invite{padding:0 9px;display:inline-flex;align-items:center;gap:5px}
+.raw-okey--invite i{font-size:12px}
+@media (max-width:1500px){ .topbar__identity .raw-roombar .raw-olink:not(.raw-olink--pw) .raw-olink__v{min-width:120px} }
+
+/* ── RESET docked beside LEAVE as an icon key; label appears only while armed/holding ── */
+.raw-host-controls .raw-arm{min-width:0;height:28px;width:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-left:2px}
+.raw-host-controls .raw-arm .raw-arm__ico{font-size:13px;position:relative;z-index:1}
+.raw-host-controls .raw-arm .raw-arm__lbl{display:none}
+.raw-host-controls .raw-arm:not([data-arm="idle"]){width:auto;padding:0 10px}
+.raw-host-controls .raw-arm:not([data-arm="idle"]) .raw-arm__lbl{display:inline}
+.raw-roombar .raw-arm{display:none}   /* only shown once docked beside LEAVE (after joining) */
+
+/* ── three strips again: header (identity · control) / session · output / room ── */
+.studio-workspace{grid-template-rows:56px auto auto 1fr}
+.topbar__identity{flex:0 1 auto}
+.raw-roombar{height:36px;padding:0 18px;gap:12px;background:linear-gradient(180deg,#141517,#101113);border-bottom:1px solid #070708;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.raw-roombar .raw-outgrp__lab{display:inline}
+.raw-roombar .raw-olink:not(.raw-olink--pw){flex:0 1 auto;max-width:640px}
+.raw-roombar .raw-olink:not(.raw-olink--pw) .raw-olink__v{min-width:200px}
+.raw-roombar .raw-olink--pw .raw-olink__v{min-width:110px;max-width:160px}
+.raw-roombar [data-click="copy-invite"],.raw-roombar [data-click="copy-password"]{display:inline-flex!important}   /* room has room: per-field copy keys come back */
+.raw-roombar .raw-arm{display:none}
+/* reset key docked after the room chip in the header */
+.topbar__identity .raw-arm{display:inline-flex;min-width:0;height:22px;width:26px;padding:0;align-items:center;justify-content:center;gap:6px;margin-left:2px}
+.topbar__identity .raw-arm .raw-arm__ico{font-size:12px;position:relative;z-index:1}
+.topbar__identity .raw-arm .raw-arm__lbl{display:none}
+.topbar__identity .raw-arm:not([data-arm="idle"]){width:auto;padding:0 10px}
+.topbar__identity .raw-arm:not([data-arm="idle"]) .raw-arm__lbl{display:inline}
+
+/* ══════════ END-OF-SESSION WRAP-UP (modal, desk register) ══════════ */
+.raw-wrap{position:fixed;inset:0;z-index:10050;display:grid;place-items:center;padding:20px;background:rgba(0,0,0,.72);backdrop-filter:blur(6px);animation:raw-wrap-in .2s ease both}
+@keyframes raw-wrap-in{from{opacity:0}to{opacity:1}}
+.raw-wrap__card{width:min(640px,100%);max-height:calc(100vh - 40px);overflow:auto;display:grid;gap:10px;padding:14px;border-radius:5px;
+  background:linear-gradient(180deg,#1a1b1e,#121315);border:1px solid #050506;box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 30px 80px rgba(0,0,0,.7);font-family:var(--mono,ui-monospace,monospace)}
+.raw-wrap__head{display:flex;align-items:center;gap:10px;height:28px}
+.raw-wrap__led{background:radial-gradient(circle at 40% 35%,#ff8a7c,#c9382b);box-shadow:0 0 8px rgba(224,72,59,.7)}
+.raw-wrap__title{font-size:11px;letter-spacing:.26em;text-transform:uppercase;color:#ffb3aa;text-shadow:0 1px 0 #000;flex:0 0 auto}
+.raw-wrap__ep{height:22px;line-height:16px;text-align:left;flex:0 0 auto}
+.raw-wrap__x{margin-left:auto;width:26px;padding:0}
+.raw-wrap__ttl{font-size:18px;color:#ece7dd;letter-spacing:.02em;padding:2px 0 4px;border-bottom:1px solid rgba(255,255,255,.07)}
+.raw-wrap__grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.raw-wrap__cell{display:grid;gap:3px;padding:8px 10px;border-radius:3px;background:#0b0b0c;border:1px solid #050506;box-shadow:inset 0 1px 4px rgba(0,0,0,.9)}
+.raw-wrap__cell span{font-size:8px;letter-spacing:.18em;text-transform:uppercase;color:#8a8780}
+.raw-wrap__cell b{font-size:13px;font-weight:600;color:#8ef0b0;text-shadow:0 0 6px rgba(142,240,176,.45);font-variant-numeric:tabular-nums}
+.raw-wrap__sec{font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:#C6763B;margin-top:4px}
+.raw-wrap__sec small{color:#5f5d58;text-transform:none;letter-spacing:.04em}
+.raw-wrap__bars{display:grid;gap:5px}
+.raw-wrap__bar{display:grid;grid-template-columns:72px 1fr 32px;align-items:center;gap:8px;font-size:10px}
+.raw-wrap__bn{color:#cfcac1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.raw-wrap__bar i{display:block;height:8px;border-radius:2px;background:linear-gradient(90deg,#4fc67a,#8ef0b0);box-shadow:0 0 6px rgba(79,198,122,.35);min-width:3px}
+.raw-wrap__bc{color:#8a8780;text-align:right;font-variant-numeric:tabular-nums}
+.raw-wrap__none,.raw-wrap__q{font-size:11px;color:#a8a49b;line-height:1.5;padding:6px 10px;border-left:2px solid rgba(255,255,255,.1);background:rgba(0,0,0,.25);border-radius:0 3px 3px 0}
+.raw-wrap__notes{min-height:84px;resize:vertical;background:#0b0b0c;border:1px solid #050506;border-radius:3px;color:#ece7dd;font:12px/1.5 var(--mono,ui-monospace,monospace);padding:8px 10px;box-shadow:inset 0 1px 4px rgba(0,0,0,.9)}
+.raw-wrap__notes:focus{outline:none;border-color:#C6763B;box-shadow:inset 0 1px 4px rgba(0,0,0,.9),0 0 0 1px rgba(198,118,59,.35)}
+.raw-wrap__keys{display:flex;gap:8px;align-items:center;padding-top:4px;border-top:1px solid rgba(255,255,255,.07)}
+.raw-wrap__keys .raw-okey{height:30px;font-size:10px}
+.raw-wrap__sp{flex:1 1 auto}
+@media(max-width:560px){.raw-wrap__grid{grid-template-columns:1fr 1fr}}
+
+/* wrap-up: AI summary, participants, email */
+.raw-wrap__sec--row{display:flex;align-items:center;gap:8px}
+.raw-wrap__sec--row .raw-okey{height:24px;font-size:9px;text-transform:uppercase}
+.raw-wrap__sum{min-height:120px;color:#8ef0b0;text-shadow:0 0 6px rgba(142,240,176,.25)}
+.raw-wrap__sum::placeholder{color:#3d6b4c;text-shadow:none}
+.raw-wrap__people{display:grid;gap:4px}
+.raw-wrap__person{display:grid;grid-template-columns:16px 90px 42px 1fr;align-items:center;gap:8px;font-size:10px;padding:3px 6px;border-radius:3px;background:rgba(0,0,0,.25)}
+.raw-wrap__person .raw-wrap__pn{color:#cfcac1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.raw-wrap__person small{color:#5f5d58;letter-spacing:.12em;text-transform:uppercase;font-size:8px}
+.raw-wrap__pe{height:24px;background:#0b0b0c;border:1px solid #050506;border-radius:3px;color:#ece7dd;font:11px var(--mono,ui-monospace,monospace);padding:0 8px;box-shadow:inset 0 1px 4px rgba(0,0,0,.9)}
+.raw-wrap__pe:focus{outline:none;border-color:#C6763B}
+.raw-wrap__pick{accent-color:#C6763B}
+.raw-wrap__status{font-size:10px;letter-spacing:.06em;color:#8ef0b0;padding:4px 0}
+.raw-wrap__status[data-bad="1"]{color:#ffb3aa}

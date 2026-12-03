@@ -11,3 +11,18 @@ class_name = "RawStudioRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RawStudioRoom"]
+
+# Workers AI — the end-of-session summary (no API key; billed on the Workers AI free allowance).
+[ai]
+binding = "AI"
+
+# Email (optional). Set the secret and the sender once the domain is verified at resend.com:
+#   npx wrangler secret put RESEND_API_KEY
+# MAIL_FROM must be on a domain verified in Resend (e.g. "RAW Sessions <studio@puntoraw.org>").
+[vars]
+MAIL_FROM = ".RAW Sessions <studio@puntoraw.org>"
+
+# Publish → puntoraw.org. The site's POST /api/episodes; set PUNTORAW_PUBLISH_KEY as a secret here AND
+# PUBLISH_KEY on the puntoraw-org Pages project (same value) once the site patch is deployed:
+#   npx wrangler secret put PUNTORAW_PUBLISH_KEY
+# [vars] PUNTORAW_API = "https://puntoraw.org/api/episodes"   (default; override for staging)

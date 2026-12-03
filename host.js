@@ -85,8 +85,9 @@ function getClientId() {
 function loadIdentity() {
 	try { return JSON.parse(sessionStorage.getItem(IDENTITY_KEY) || "null"); } catch (e) { return null; }
 }
-function saveIdentity(name, code) {
-	try { sessionStorage.setItem(IDENTITY_KEY, JSON.stringify({ name, code })); } catch (e) {}
+function saveIdentity(name, code, email) {
+	try { sessionStorage.setItem(IDENTITY_KEY, JSON.stringify({ name, code, email: email || "" })); } catch (e) {}
+	try { if (email) localStorage.setItem("raw.host.email", email); } catch (e) {}   // the address outlives the tab (prefills the join card next time)
 }
 function clearIdentity() {
 	try { sessionStorage.removeItem(IDENTITY_KEY); } catch (e) {}
@@ -123,15 +124,27 @@ function deniedGuests()   { return runtime.members.filter(m => m.role === "guest
 function admittedGuests() { return runtime.members.filter(m => m.role === "guest" && m.admitted); }
 
 /* Called from the join card. */
-function joinAs(name, code) {
+function joinAs(name, code, email) {
 	name = (name || "").trim().slice(0, 60);
 	if (!name) return;
 	runtime.name = name;
 	runtime.code = code || "";
+	runtime.email = (email || "").trim().slice(0, 254);
 	runtime.joinedAt = now();
-	saveIdentity(runtime.name, runtime.code);
+	saveIdentity(runtime.name, runtime.code, runtime.email);
 	startTransport();
 	render();
+}
+function resetRoom(held) {
+ if(!amHost()) return window.rawToast?.('Only the controller can reset the room.');
+ const live=window.RawHost?.snapshot()?.program?.session?.live;
+ if((!held || live) && !confirm((live?'The session is LIVE.\n\n':'')+'Reset this room?\n\n• The room gets a NEW name — hosts move over automatically, guests need a new invite\n• Everyone is disconnected (hosts re-enter from the join card, guests need a new invite)\n• The room password and the OBS stream link are regenerated — update the Browser Source in OBS\n• Layout, levels, logo/standby, episode info and the transcript go back to defaults\n\nThis cannot be undone.')) return;
+ window.__rawResetBy=true;   // our own reset: reload straight back in instead of showing the join card
+ // fresh room name every time, VDO-style: <base>-<4 chars> (a previous suffix is replaced, not stacked)
+ const base=String(getRoom()||'raw').replace(/-[23456789abcdefghjkmnpqrstuvwxyz]{4}$/,''), A='23456789abcdefghjkmnpqrstuvwxyz';
+ const next=base+'-'+Array.from(crypto.getRandomValues(new Uint8Array(4)),b=>A[b%A.length]).join('');
+ window.rawHostCam?.stop(false);
+ sendSocket({type:'reset',next});
 }
 function leave() {
  if(window.RawHost?.snapshot()?.program?.session?.live && !confirm('Leave the studio while the session is LIVE? Your seat and host control are released immediately.'))return;   // audit 4.4: guard a show-breaker
@@ -158,7 +171,7 @@ function connectSocket() {
   if(runtime.client) runtime.client.close();
   const room=getRoom(), session=window.rawSession(room);
   let seat=''; try{seat=sessionStorage.getItem('raw.host.seat')||'';}catch{}
-  const client=new window.RawRoomClient(room,{...session,name:runtime.name,seat,code:runtime.code,ready:true});
+  const client=new window.RawRoomClient(room,{...session,name:runtime.name,seat,code:runtime.code,email:runtime.email||'',ready:true});
   runtime.client=client; runtime.clientId=session.id;
   client.addEventListener('joined',()=>{runtime.connected=true;window.__rawAutoEntering=false;
     // 3.1: the server delivered this room's media secrets on join. Stash them and tell the console so
@@ -171,8 +184,14 @@ function connectSocket() {
     window.dispatchEvent(new CustomEvent('raw-room-state',{detail:e.detail})); render();
   });
   client.addEventListener('offline',()=>{runtime.connected=false;render();});   // audit 1.2: keep the camera publisher alive across a control-channel blip; it is torn down only on fatal/replaced or an explicit Leave
-  client.addEventListener('fatal',e=>{runtime.connected=false;runtime.name=null;window.rawHostCam?.stop(false);render();window.__rawAutoEntering=false;try{window.rawToast?window.rawToast(e.detail):console.warn('[raw] session ended:',e.detail);}catch(_){}});   // audit 4.6: alert() froze every timer mid-show — use the non-blocking toast
+  client.addEventListener('fatal',e=>{
+    if(client.failCode==='reset'){   // room rotated: every crew console follows to the fresh room (identity is kept, so it re-enters by itself); guests get the toast
+      const nx=client.resetNext; if(nx){ const u=new URL(location.href); u.searchParams.set('room',nx); location.replace(u.toString()); return; }
+      if(window.__rawResetBy){ location.reload(); return; } }runtime.connected=false;runtime.name=null;window.rawHostCam?.stop(false);render();window.__rawAutoEntering=false;try{window.rawToast?window.rawToast(e.detail):console.warn('[raw] session ended:',e.detail);}catch(_){}});   // audit 4.6: alert() froze every timer mid-show — use the non-blocking toast
   client.addEventListener('error',e=>{window.dispatchEvent(new CustomEvent('raw-room-error',{detail:e.detail}));});
+  client.addEventListener('summary',e=>{window.dispatchEvent(new CustomEvent('raw-room-summary',{detail:e.detail}));});
+  client.addEventListener('emailed',e=>{window.dispatchEvent(new CustomEvent('raw-room-emailed',{detail:e.detail}));});
+  client.addEventListener('published',e=>{window.dispatchEvent(new CustomEvent('raw-room-published',{detail:e.detail}));});
   client.addEventListener('caption',e=>{window.dispatchEvent(new CustomEvent('raw-room-caption',{detail:e.detail}));});
   client.addEventListener('captions',e=>{window.dispatchEvent(new CustomEvent('raw-room-captions',{detail:e.detail}));});
   client.connect();
@@ -306,7 +325,7 @@ function injectStyles() {
 	.raw-join-card{width:340px;max-width:90vw;background:#141312;border:1px solid #2a2725;border-left:2px solid #C6763B;
 		border-radius:10px;padding:22px 22px 20px;font-family:SFMono-Regular,Menlo,Monaco,Consolas,monospace;color:#E6DFD2;
 		box-shadow:0 20px 60px rgba(0,0,0,.55)}
-	.raw-join-card .rj-brand{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+	.raw-join-card .rj-brand{display:block;margin-bottom:2px}
 	.raw-join-card .rj-brand .d{width:8px;height:8px;border-radius:50%;background:#D6412B;transform:translateY(-1px)}
 	.raw-join-card .rj-brand .w{font-size:15px}.raw-join-card .rj-brand .w .a{color:#C6763B}
 	.raw-join-card .rj-sub{font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:#948B7E;margin-bottom:18px}
@@ -359,27 +378,31 @@ function buildUI() {
 	overlay.setAttribute("aria-label", "Enter the Studio");
 	overlay.innerHTML = `
 		<form class="raw-join-card" autocomplete="off">
-			<div class="rj-brand"><span class="d"></span><span class="w"><span class="a">.RAW</span> SESSIONS</span></div>
+			<div class="rj-brand"><iframe class="raw-brandframe raw-brandframe--gate" src="rawoverlay.html?pos=tl&margin=0&w=150&tagline=SESSIONS&interval=16&opacity=1" tabindex="-1" aria-label=".RAW Sessions" scrolling="no"></iframe></div>
 			<div class="rj-sub">Enter the Studio</div>
 			<label>Your name</label>
 			<input class="rj-name" type="text" maxlength="60" placeholder="e.g. Greg" autocomplete="off" />
 			<label>Crew code <span style="color:#6f685e">(optional)</span></label>
 			<input class="rj-code" type="password" maxlength="80" placeholder="Leave blank to join as guest" autocomplete="one-time-code" />
+			<label>Email <span style="color:#6f685e">(optional · gets the session report)</span></label>
+			<input class="rj-email" type="email" maxlength="254" placeholder="you@example.com" autocomplete="email" />
 			<div class="rj-hint">Crew can direct and hold the host badge. Guests join without control.</div>
 			<button type="submit"><span class="d"></span> Enter Studio</button>
 		</form>`;
 	document.body.appendChild(overlay);
 	overlay.querySelector("form").addEventListener("submit", e => {
 		e.preventDefault();
-		joinAs(overlay.querySelector(".rj-name").value, overlay.querySelector(".rj-code").value);
+		joinAs(overlay.querySelector(".rj-name").value, overlay.querySelector(".rj-code").value, overlay.querySelector(".rj-email").value);
 	});
 
 	runtime.el = {
 		host, controls, ribbon, overlay, knock,
 		name: host.querySelector(".rh-name"),
 		nameInput: overlay.querySelector(".rj-name"),
-		codeInput: overlay.querySelector(".rj-code")
+		codeInput: overlay.querySelector(".rj-code"),
+		emailInput: overlay.querySelector(".rj-email")
 	};
+	try { const e=localStorage.getItem("raw.host.email"); if (e && runtime.el.emailInput) runtime.el.emailInput.value=e; } catch (e) {}
 }
 
 function render() {
@@ -544,6 +567,7 @@ function init() {
 		window.__rawAutoEntering = true;
 		runtime.name = __savedId.name;
 		runtime.code = __savedId.code || "";
+		runtime.email = __savedId.email || "";
 		runtime.joinedAt = now();
 		startTransport();
 	}
@@ -560,7 +584,7 @@ function init() {
 	});
 
 	window.RawHost = {
-		runtime, claimHost, passHostTo, joinAs, leave, admitGuest, denyGuest,
+		runtime, claimHost, passHostTo, joinAs, leave, resetRoom, admitGuest, denyGuest,
         canControl: amHost, send: sendSocket, snapshot: () => runtime.client?.snapshot,
 		state() {
 			return {

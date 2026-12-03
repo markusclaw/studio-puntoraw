@@ -23,8 +23,12 @@
           if(m.protocol!==3)return this.fail('Studio needs the matching room-service update.');
           this.snapshot=m;this.leaseUntil=Date.now()+Math.max(0,(m.badge.expiresAt||0)-m.serverTime);this.emit('state',m);
         } else if(m.type==='pong') {this.leaseUntil=Date.now()+Math.max(0,(m.expiresAt||0)-m.serverTime);this.lastPong=Date.now();}
+        else if(m.type==='summary')this.emit('summary',m);          // AI wrap-up result {ok,text|error}
+        else if(m.type==='emailed')this.emit('emailed',m);          // email result {ok,sent|error}
+        else if(m.type==='published')this.emit('published',m);      // publish → puntoraw.org result {ok,url|error}
         else if(m.type==='caption')this.emit('caption',m.entry);          // live transcript: one speaker-tagged line from the room
         else if(m.type==='captions')this.emit('captions',m.entries||[]);  // live transcript: backlog delivered on join
+        else if(m.type==='reset'){this.resetNext=m.next||'';this.fail('The room was reset by '+(m.by||'the controller')+'. Enter again to rejoin with the new keys.','reset');}
         else if(m.type==='replaced')this.fail('This seat was opened in another tab. This tab has stopped publishing.');
         else if(m.type==='error'){if(!this.joined)this.fail(m.message,m.code);else this.emit('error',m);}   // carry the code so the greenroom can offer a seat takeover on 'occupied'
       });

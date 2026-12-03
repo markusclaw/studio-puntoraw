@@ -11,8 +11,10 @@ export class RawStudioRoom extends DurableObject {
     this._saved={}; // JSON of last-written value per key, for change detection in persist()
     this.secrets={roomPassword:'',viewerToken:''};
     this.captions=[]; this.captionsDirty=false;   // live transcript lines; persisted from alarm(), not per message
+    this.profiles={}; this.summary=null;   // profiles: name(lowercase) → {email}; summary: {session,text} of the last AI wrap-up
     ctx.blockConcurrencyWhile(async()=>{
       this.captions=await ctx.storage.get('captions-v1') || [];
+      this.profiles=await ctx.storage.get('profiles-v1') || {}; this.summary=await ctx.storage.get('summary-v1') || null;
       this.program=await ctx.storage.get('program-v2') || initialProgram();
       if(!this.program.episode) this.program.episode={season:'',number:'',title:''};   // audit/feature: episode metadata added later; backfill for rooms persisted before it existed
       // 3.1: the room's media secrets. Generate once and write them DURABLY here (before the
@@ -32,14 +34,15 @@ export class RawStudioRoom extends DurableObject {
     });
   }
   attachments(exclude) { return this.ctx.getWebSockets().filter(w=>w!==exclude).map(w=>({ws:w,...w.deserializeAttachment()})).filter(a=>a.id && !a.closed && Date.now()-a.lastSeen<PRESENCE_MS); }
-  members(exclude) {
-    return this.attachments(exclude).filter(a=>a.role!=='viewer').map(({ws,token,...a})=>({...a, admitted:a.role==='crew'||!!this.guests[a.id]?.admitted, denied:!!this.guests[a.id]?.denied}));   // audit 4.6: denied is distinct from not-yet-admitted so the greenroom can say "not admitted"
+  members(exclude,withEmail=false) {
+    return this.attachments(exclude).filter(a=>a.role!=='viewer').map(({ws,token,email,...a})=>({...a, ...(withEmail?{email:email||this.profiles[(a.name||'').toLowerCase()]?.email||''}:{}), admitted:a.role==='crew'||!!this.guests[a.id]?.admitted, denied:!!this.guests[a.id]?.denied}));   // audit 4.6: denied is distinct from not-yet-admitted so the greenroom can say "not admitted"
   }
   // Durable projection of room state: only fields that must survive a restart. Roll-only
   // fields (badge.expiresAt, guest.seenAt, seat.until) are omitted so they never drive writes.
   _normalized() {
     return {
       'program-v2':this.program,
+      'profiles-v1':this.profiles,
       'secrets-v1':this.secrets,
       'badge-v2':{hostId:this.badge.hostId,term:this.badge.term},
       'guests-v2':Object.fromEntries(Object.entries(this.guests).map(([k,g])=>[k,{token:g.token,slot:g.slot,streamID:g.streamID,admitted:!!g.admitted,denied:!!g.denied}])),
@@ -86,8 +89,9 @@ export class RawStudioRoom extends DurableObject {
   // streamIDs (sanitizeProgram forces layout streamID=''), so only the members list needs gating.
   stateFor(a) {
     const authed=socketAuthed(a,this.guests);
-    const members=authed ? this.members() : this.members().map(({streamID,...rest})=>rest);
-    return {type:'state',protocol:3,badge:this.badge,members,program:this.program,serverTime:Date.now()};
+    const members=authed ? this.members(null,a.role==='crew') : this.members().map(({streamID,...rest})=>rest);   // emails ride only on crew sockets
+    const caps=a.role==='crew'?{ai:!!this.env.AI,mail:!!this.env.RESEND_API_KEY}:undefined;   // what the wrap-up can offer
+    return {type:'state',protocol:3,badge:this.badge,members,program:this.program,serverTime:Date.now(),...(caps?{caps,summary:this.summary}:{})};
   }
   send(ws,msg) { try{ws.send(JSON.stringify(msg));}catch{} }
   broadcast() { for(const ws of this.ctx.getWebSockets()){ const a=ws.deserializeAttachment(); if(a?.closed)continue; this.send(ws,this.stateFor(a)); } }
@@ -130,13 +134,15 @@ export class RawStudioRoom extends DurableObject {
     let slot=host?.slot || saved?.slot || Array.from({length:16},(_,i)=>i+4).find(s=>!used.includes(s));
     if(role==='guest' && !slot) return this.error(ws,'full','No guest seats available');
     const streamID=existing?.streamID || (reservation?.id===m.id && reservation?.token===m.token ? reservation.streamID : null) || saved?.streamID || 'raw_'+crypto.randomUUID().replaceAll('-','');
-    const a={id:m.id,token:m.token,name:host?.name||String(m.name||'Guest').trim().slice(0,60),role,seat:host?.seat||'',slot:slot||0,streamID,ready:role==='viewer'?false:!!m.ready,joinedAt:existing?.joinedAt||Date.now(),lastSeen:Date.now(),closed:false};
+    const email=/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/.test(String(m.email||'').trim())?String(m.email).trim().toLowerCase():'';
+    const a={id:m.id,token:m.token,email,name:host?.name||String(m.name||'Guest').trim().slice(0,60),role,seat:host?.seat||'',slot:slot||0,streamID,ready:role==='viewer'?false:!!m.ready,joinedAt:existing?.joinedAt||Date.now(),lastSeen:Date.now(),closed:false};
     // 3.1: a viewer (OBS scene output / console preview) proves authorization with the viewerToken
     // carried in its URL. A valid token marks the socket authed, so it receives streamIDs + the
     // roomPassword; a missing/wrong token still joins but stays unauthed (branded screen, no video).
     if(role==='viewer') a.viewerAuthed = !!(m.vtoken && m.vtoken===this.secrets.viewerToken);
     if(existing) { existing.ws.serializeAttachment({...existing.ws.deserializeAttachment(),closed:true}); this.send(existing.ws,{type:'replaced'}); try{existing.ws.close(4001,'Session replaced');}catch{} }
     ws.serializeAttachment(a);
+    if(email && role!=='viewer') this.profiles[a.name.toLowerCase()]={email};   // profile: the address travels with the name across sessions (crew edits it from the wrap-up)
     if(host) this.seats[host.seat]={id:m.id,token:m.token,streamID,until:Date.now()+PRESENCE_MS};
     if(role==='guest') this.guests[m.id]={token:m.token,slot,streamID,admitted:!!saved?.admitted,seenAt:Date.now()};
     await this.reconcile(); await this.persist();
@@ -213,6 +219,93 @@ export class RawStudioRoom extends DurableObject {
       if(typeof m.logo==='boolean') this.program.logo=m.logo;
       if(typeof m.live==='boolean') this.program.session={live:m.live,startedAt:m.live?(this.program.session.live?this.program.session.startedAt:Date.now()):null};
       this.program.revision++;
+    } else if(m.type==='reset') {
+      // ROTATE ROOM: the controller wipes the room back to a fresh state — new media keys (room password +
+      // viewer token, so every old invite / OBS link stops working), program back to defaults, guests, seats,
+      // captions and the control badge cleared — and every connected socket (the controller included) is
+      // closed with a `reset` so clients show "room was reset" rather than silently reconnecting into a
+      // room they no longer hold keys for. Crew re-enter from the join card; the controller's console reloads.
+      if(!owns) return this.error(ws,'forbidden','Only the controller can reset the room.');
+      const next=/^[a-z0-9_-]{3,64}$/i.test(String(m.next||''))?String(m.next):'';   // the fresh room name the crew consoles move to (a new DO; this one stays wiped)
+      this.secrets=makeSecrets(); this.program=initialProgram(); this.guests={}; this.seats={};
+      this.captions=[]; this.captionsDirty=false; await this.ctx.storage.put('captions-v1',[]); this.summary=null; await this.ctx.storage.delete('summary-v1');   // the address book (profiles) survives a reset on purpose
+      this.badge={hostId:null,term:this.badge.term+1,expiresAt:0};
+      await this.persist();
+      for(const w of this.ctx.getWebSockets()){ const b=w.deserializeAttachment(); if(b?.closed)continue; this.send(w,{type:'reset',by:a.name||'the controller',next}); w.serializeAttachment({...b,closed:true}); try{w.close(4003,'Room reset');}catch{} }
+      return;
+    } else if(m.type==='profile') {
+      // crew keeps the address book: {name,email} — empty email forgets it
+      if(a.role!=='crew') return this.error(ws,'forbidden','Only crew can edit profiles.');
+      const name=String(m.name||'').trim().slice(0,60).toLowerCase(); if(!name) return;
+      const email=String(m.email||'').trim().toLowerCase();
+      if(email && !/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/.test(email)) return this.error(ws,'invalid','That email address does not look right.');
+      if(email) this.profiles[name]={email}; else delete this.profiles[name];
+      for(const w of this.ctx.getWebSockets()){ const b=w.deserializeAttachment(); if(b&&!b.closed&&(b.name||'').toLowerCase()===name){ w.serializeAttachment({...b,email}); } }
+    } else if(m.type==='summarize') {
+      // AI wrap-up of the transcript (Workers AI). Crew only. Cached per session so every console (and a
+      // refresh) gets the same text; `force` regenerates.
+      if(a.role!=='crew') return this.error(ws,'forbidden','Only crew can summarize.');
+      if(!this.env.AI) return this.send(ws,{type:'summary',ok:false,error:'Workers AI is not bound on this worker (add [ai] binding="AI" to wrangler.toml and deploy).'});
+      const sess=Number(m.session)||0;
+      const lines=this.captions.filter(x=>!sess||(x.session||0)===sess);
+      if(!lines.length) return this.send(ws,{type:'summary',ok:false,error:'No transcript lines for this session.'});
+      if(!m.force && this.summary && this.summary.session===sess && this.summary.text) return this.send(ws,{type:'summary',ok:true,text:this.summary.text,struct:this.summary.struct,cached:true});
+      const ep=this.program.episode||{}; const epl=[ep.season&&('S'+ep.season),ep.number&&('E'+ep.number),ep.title].filter(Boolean).join(' · ');
+      let text=lines.map(x=>x.name+': '+x.text).join('\n'); if(text.length>24000) text=text.slice(-24000);   // ~6k tokens; the end of the show matters most
+      try{
+        const r=await this.env.AI.run('@cf/meta/llama-3.1-8b-instruct',{max_tokens:1000,messages:[
+          {role:'system',content:'You write post-show summaries for a podcast called .RAW Sessions. Answer in the SAME language the transcript is in (Spanish stays Spanish). Be concrete: name who said what. Reply with ONLY a JSON object, no prose around it, shaped exactly: {"overview":"2-3 sentences","topics":["4-8 short topic lines"],"quotes":[{"who":"name","text":"short memorable line"}],"followups":["only things explicitly left pending; may be empty"]}'},
+          {role:'user',content:'Episode: '+(epl||'untitled')+'\n\nTranscript (auto-captioned, may contain recognition errors):\n'+text}]});
+        const raw=String(r?.response||'').trim(); if(!raw) throw new Error('empty response');
+        let data=null; try{ data=JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)); }catch{}
+        const es=/[áéíóñ¿¡]|\b(que|para|con|los|las|una)\b/i.test(text);
+        const out=data&&data.overview ? [String(data.overview).trim(),'',(es?'TEMAS':'TOPICS'),...((data.topics||[]).map(t=>'• '+String(t))),''].concat(
+            (data.quotes||[]).length?[(es?'FRASES':'QUOTES'),...data.quotes.map(q=>'"'+String(q.text||'')+'" — '+String(q.who||'')),'']:[],
+            (data.followups||[]).length?[(es?'PENDIENTES':'FOLLOW-UPS'),...data.followups.map(t=>'• '+String(t))]:[]).join('\n').trim()
+          : raw;   // model ignored the JSON ask: keep its prose
+        const struct=data&&data.overview?{overview:String(data.overview).trim(),topics:(data.topics||[]).map(String).slice(0,12),quote:data.quotes&&data.quotes[0]?('"'+String(data.quotes[0].text||'')+'" — '+String(data.quotes[0].who||'')):'',followups:(data.followups||[]).map(String)}:{overview:raw.slice(0,600),topics:[],quote:'',followups:[]};
+        this.summary={session:sess,text:out,struct,at:Date.now()}; await this.ctx.storage.put('summary-v1',this.summary);
+        this.send(ws,{type:'summary',ok:true,text:out,struct});
+      }catch(e){ this.send(ws,{type:'summary',ok:false,error:'Summary failed: '+(e?.message||e)}); }
+      return;
+    } else if(m.type==='email') {
+      // Send the session report to the participants. Crew only. Needs RESEND_API_KEY (+ a verified sender
+      // domain); without it the console falls back to a mailto: draft.
+      if(a.role!=='crew') return this.error(ws,'forbidden','Only crew can email the session.');
+      if(!this.env.RESEND_API_KEY) return this.send(ws,{type:'emailed',ok:false,error:'no-mailer'});
+      const to=[...new Set((Array.isArray(m.to)?m.to:[]).map(x=>String(x||'').trim().toLowerCase()).filter(x=>/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/.test(x)))].slice(0,30);
+      if(!to.length) return this.send(ws,{type:'emailed',ok:false,error:'No valid recipients.'});
+      const subject=String(m.subject||'.RAW Sessions — session report').slice(0,200), body=String(m.text||'').slice(0,200000);
+      const files=[]; if(m.transcript) files.push({filename:String(m.filename||'transcript.txt').replace(/[^\w .()-]/g,'_').slice(0,80),content:btoa(unescape(encodeURIComponent(String(m.transcript).slice(0,400000))))});
+      try{
+        const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{'Authorization':'Bearer '+this.env.RESEND_API_KEY,'Content-Type':'application/json'},
+          body:JSON.stringify({from:this.env.MAIL_FROM||'.RAW Sessions <studio@puntoraw.org>',to,subject,text:body,...(files.length?{attachments:files}:{})})});
+        const j=await res.json().catch(()=>({}));
+        if(!res.ok) throw new Error(j?.message||('HTTP '+res.status));
+        this.send(ws,{type:'emailed',ok:true,sent:to});
+      }catch(e){ this.send(ws,{type:'emailed',ok:false,error:'Email failed: '+(e?.message||e)}); }
+      return;
+    } else if(m.type==='publish') {
+      // PUBLISH → puntoraw.org: POST the episode (title, S/E, AI summary, topics, quote, transcript,
+      // duration) to the site's /api/episodes (Cloudflare Pages Function + D1). Draft by default so it
+      // can be reviewed on the site before it shows in the list. Crew only.
+      if(a.role!=='crew') return this.error(ws,'forbidden','Only crew can publish.');
+      const ep=this.program.episode||{}; const season=parseInt(ep.season,10), se=parseInt(ep.number,10);
+      if(!season||!se) return this.send(ws,{type:'published',ok:false,error:'Season and episode number are needed (session bar) before publishing.'});
+      const sess=Number(m.session)||0; const lines=this.captions.filter(x=>!sess||(x.session||0)===sess);
+      const st=(this.summary&&this.summary.session===sess&&this.summary.struct)||null;
+      const summaryText=String(m.summary||this.summary?.text||'').trim();
+      const transcript=lines.map(x=>new Date(x.t).toISOString().slice(11,19)+'  '+x.name+':  '+x.text).join('\n');
+      const body={ title:String(ep.title||('Sesión S'+season+' E'+se)).slice(0,200), speaker:'Punto Raw', season, seasonEpisode:se,
+        description:(st?.overview||summaryText.split('\n')[0]||'').slice(0,600), summary:summaryText||null, topics:st?.topics||[], quote:st?.quote||null,
+        transcript:transcript||null, duration:String(m.duration||'')||null, date:new Date().toISOString().slice(0,10), status:m.status==='published'?'published':'draft' };
+      try{
+        const res=await fetch(this.env.PUNTORAW_API||'https://puntoraw.org/api/episodes',{method:'POST',headers:{'Content-Type':'application/json',...(this.env.PUNTORAW_PUBLISH_KEY?{'X-Publish-Key':this.env.PUNTORAW_PUBLISH_KEY}:{})},body:JSON.stringify(body)});
+        const j=await res.json().catch(()=>({}));
+        if(!res.ok||!j.ok) throw new Error(j?.error||('HTTP '+res.status));
+        this.send(ws,{type:'published',ok:true,slug:j.slug,url:j.url||('https://puntoraw.org/episodes/'+j.slug),status:j.status||body.status,updated:!!j.updated});
+      }catch(e){ this.send(ws,{type:'published',ok:false,error:'Publish failed: '+(e?.message||e)}); }
+      return;
     } else if(m.type==='episode') {
       // feature: session/episode metadata (season, number, title), edited by the controller and
       // synced to every console + the OBS output. Strings only, length-capped.
