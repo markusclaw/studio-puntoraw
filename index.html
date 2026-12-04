@@ -1134,6 +1134,13 @@
         b.addEventListener('click',function(){ setMode(d[0],d[2]); });
         if(d[0]==='spotlight') b.title='One host full-frame. Press again to cycle through the hosts who are here. ★ on a crew card picks a specific person.';
         wrap.appendChild(b);
+        if(d[0]==='spotlight'){   // AUTO: follow the speaker — whoever talks for 2 s straight gets the spotlight (controller's console drives it)
+          var a=document.createElement('button'); a.type='button'; a.className='raw-mode raw-mode--auto'; a.dataset.auto='1'; a.textContent='Auto';
+          a.title='Follow the speaker: in Spotlight, whoever has been talking for 2 s straight takes the frame (6 s minimum hold). Runs from this console while it has control.';
+          a.setAttribute('aria-pressed', localStorage.getItem('raw.spot.auto')==='1'?'true':'false');
+          a.addEventListener('click',function(){ var on=a.getAttribute('aria-pressed')!=='true'; a.setAttribute('aria-pressed',on?'true':'false'); localStorage.setItem('raw.spot.auto',on?'1':'0'); if(on && window.__rawMode!=='spotlight') setMode('spotlight','solo'); });
+          wrap.appendChild(a);
+        }
       });
       actions.insertBefore(wrap, actions.firstChild);
     }
@@ -1178,6 +1185,40 @@
     });
     window.rawSetMode=setMode;
 
+    // ── SPOTLIGHT · AUTO (speaker follow) ───────────────────────────────────────────────────────────
+    // Every 250 ms: read VDO loudness per present host (app.state.sources, fed by VDO's getLoudness).
+    // A host "is talking" above TALK; a candidate must talk continuously for SWITCH_MS while the
+    // current solo is quieter; after a switch we hold HOLD_MS before anyone else can take it.
+    // Only the controller's console acts (everyone else just watches the room state).
+    var TALK=14, SWITCH_MS=2000, HOLD_MS=6000, talkSince={}, lastSwitch=0;
+    function soloSlot(slot){
+      var app=window.studioApp; if(!app||!app.applyPreset) return;
+      var st=app.state, sc=activeScene(st); if(!sc) return;
+      sc.auto=false; sc.layout=[]; app.applyPreset('grid'); sc=activeScene(st);
+      var it=(sc.layout||[]).find(function(b){return b.slot===slot;}); if(!it) return;
+      sc.layout=[Object.assign({},it,{x:0,y:0,w:100,h:100,z:1,cover:true})];
+      if(app.activateScene) app.activateScene(sc.id);
+    }
+    setInterval(function(){
+      if(localStorage.getItem('raw.spot.auto')!=='1') return;
+      if(!(window.rawCanControl&&window.rawCanControl())) return;
+      if(window.__rawMode!=='spotlight') return;
+      var app=window.studioApp, snap=window.RawHost&&window.RawHost.snapshot&&window.RawHost.snapshot(); if(!app||!snap) return;
+      var cur=(window.__rawPrevLayout&&window.__rawPrevLayout[0])?window.__rawPrevLayout[0].slot:null;
+      var now=Date.now(), loud={}, curLoud=0;
+      (snap.members||[]).forEach(function(m){
+        if(!(m.role==='crew'||m.admitted)) return;
+        var src=app.state.sources.get(m.streamID); var v=(src&&!src.disconnected)?(src.loudness||0):0;
+        var slot=(m.slot||1)-1; loud[slot]=v;
+        if(v>TALK){ if(!talkSince[slot]) talkSince[slot]=now; } else talkSince[slot]=0;
+        if(slot===cur) curLoud=v;
+      });
+      if(now-lastSwitch<HOLD_MS) return;
+      var best=null, bestSince=Infinity;
+      Object.keys(loud).forEach(function(k){ var sl=+k; if(sl===cur) return; var t=talkSince[sl]; if(t && now-t>=SWITCH_MS && loud[sl]>curLoud && t<bestSince){ best=sl; bestSince=t; } });
+      if(best!==null){ lastSwitch=now; soloSlot(best); }
+    },250);
+
     // audit 4.1: derive the pressed mode purely from the acknowledged room layout (box count + the
     // full-height edge-column shapes setMode produces). Any other preset (grid/pip/…) → none pressed.
     function modeFromLayout(layout){
@@ -1189,8 +1230,8 @@
     window.addEventListener('raw-program-rendered', function(e){
       var st=e.detail && e.detail.program; if(!st) return;
       var sc=(st.scenes||[]).find(function(s){return s.id===st.activeSceneId;});
-      var mode=modeFromLayout(sc && sc.layout);
-      document.querySelectorAll('.raw-mode').forEach(function(b){ b.setAttribute('aria-pressed', b.dataset.mode===mode?'true':'false'); });
+      var mode=modeFromLayout(sc && sc.layout); window.__rawMode=mode;
+      document.querySelectorAll('.raw-mode:not(.raw-mode--auto)').forEach(function(b){ b.setAttribute('aria-pressed', b.dataset.mode===mode?'true':'false'); });
     });
   });
 })();
@@ -1208,7 +1249,7 @@
       try{ var app=window.studioApp; if(app&&app.state){ var st=app.state;
         var sc=(st.scenes||[]).find(function(s){return s.id===st.activeSceneId;})||st.scenes[0];
         if(sc){ sc.auto=false; sc.layout=[]; } } }catch(_){}
-      document.querySelectorAll('.raw-mode').forEach(function(b){ b.setAttribute('aria-pressed','false'); });
+      document.querySelectorAll('.raw-mode:not(.raw-mode--auto)').forEach(function(b){ b.setAttribute('aria-pressed','false'); });
     }, true);
   });
 })();

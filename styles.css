@@ -3318,3 +3318,9 @@ body[data-program-standby="true"] .raw-onair-standby{display:flex}
 .raw-wrap__pick{accent-color:#C6763B}
 .raw-wrap__status{font-size:10px;letter-spacing:.06em;color:#8ef0b0;padding:4px 0}
 .raw-wrap__status[data-bad="1"]{color:#ffb3aa}
+
+/* SPOTLIGHT · AUTO key: small, sits right after SPOTLIGHT; green cap when following the speaker */
+.raw-mode--auto{padding:0 8px;font-size:8px;letter-spacing:.14em;margin-left:-4px;margin-right:6px;position:relative}
+.raw-mode--auto::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;vertical-align:1px;background:radial-gradient(circle at 40% 35%,#4a4d52,#26282c);box-shadow:inset 0 1px 1px rgba(0,0,0,.8)}
+.raw-mode--auto[aria-pressed="true"]{background:linear-gradient(180deg,#1b4b2e,#11301d)!important;border-color:#0a2a16!important;color:#9ef0b8!important}
+.raw-mode--auto[aria-pressed="true"]::before{background:radial-gradient(circle at 40% 35%,#9ef0b8,#3f9a5f);box-shadow:0 0 6px rgba(79,198,122,.8);animation:raw-tr-blink 1.2s steps(1,end) infinite}
