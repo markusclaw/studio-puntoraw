@@ -380,6 +380,7 @@ function buildSceneUrl(options = {}) {
  const url=new URL('program.html',location.href);url.searchParams.set('room',state.room);
  if(state.viewerToken)url.searchParams.set('vtoken',state.viewerToken);
  if(options.record)url.searchParams.set('record','1');
+ url.searchParams.set('v',String(Date.now()));   // v4: fresh stamp every copy so OBS never reuses a cached page
  return url.href;
 }
 
@@ -964,6 +965,22 @@ function renderSources() {
 				videoButton.addEventListener("click", () => toggleSourceControl(source.streamID, "video"));
 			}
 			actions.append(videoButton);
+
+			// v4: each person's own VDO solo link — the plain VDO.Ninja view of just this stream (room + key).
+			// Drop it in OBS as its own Browser Source for per-person video, or open it to watch one feed.
+			const vdoLinkButton = document.createElement("button");
+			vdoLinkButton.type = "button";
+			vdoLinkButton.className = "button button--secondary";
+			vdoLinkButton.textContent = "VDO link";
+			vdoLinkButton.title = "Copy the VDO.Ninja view link for only this feed — room + key included. Use as a per-person OBS source.";
+			vdoLinkButton.addEventListener("click", async () => {
+				const u = new URL("https://vdo.ninja/");
+				u.searchParams.set("view", source.streamID); u.searchParams.set("room", state.room);
+				if (state.password) u.searchParams.set("password", state.password);
+				u.searchParams.set("cleanoutput", ""); u.searchParams.set("autostart", "");
+				try { await navigator.clipboard.writeText(u.toString()); window.rawToast?.(`${source.label}'s solo link copied (VDO)`); } catch (e) { prompt("Solo link:", u.toString()); }
+			});
+			actions.append(vdoLinkButton);
 
 			const devicesButton = document.createElement("button");
 			devicesButton.type = "button";
@@ -2302,7 +2319,7 @@ function bindEvents() {
 	document.getElementById("move-scene-up").addEventListener("click", () => moveActiveScene(-1));
 	document.getElementById("move-scene-down").addEventListener("click", () => moveActiveScene(1));
 	document.getElementById("go-live").addEventListener("click", applySceneToFrame);
-	document.getElementById("add-placeholder").addEventListener("click", addPlaceholder);
+	document.getElementById("add-placeholder")?.addEventListener("click", addPlaceholder);   // v4: button removed from the page
 	document.getElementById("add-samples").addEventListener("click", addSampleSources);
 	joinSoundButton?.addEventListener("click", toggleJoinSound);
 	activeSceneTitle.addEventListener("input", renameActiveSceneLive);

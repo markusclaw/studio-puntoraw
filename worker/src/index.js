@@ -187,13 +187,9 @@ export class RawStudioRoom extends DurableObject {
     if(m.type==='ready') { a.ready=true; ws.serializeAttachment(a); }
     else if(m.type==='claim') {
       if(a.role!=='crew'||!a.ready) return this.error(ws,'forbidden','Only a host in the studio can take control.');
-      // RJ-gated: while a controller is live, only RJ may override it. A vacant
-      // badge (expired, or the holder has left) anyone ready may fill; the
-      // current holder may always refresh their own lease.
-      // N2: the badge is live while its LEASE is valid — not only while the holder's socket is present.
-      // Otherwise a 3 s blip on the holder let anyone claim, undoing the 1.4 lease-hold.
-      const live=this.badge.hostId && this.badge.expiresAt>Date.now();
-      if(live && this.badge.hostId!==a.id && a.seat!=='rj') return this.error(ws,'forbidden','RJ holds control — ask to have it passed.');
+      // v4: control is "whoever grabs it". Three hosts who trust each other don't need a lock, and the
+      // lock was one more thing that could say no at the wrong moment. The lease still expires so a
+      // vanished holder frees the badge; a live claim simply takes it (the previous holder sees who has it).
       this.badge={hostId:a.id,term:this.badge.term+1,expiresAt:Date.now()+LEASE_MS};
     } else if(m.type==='pass') {
       if(!owns || !this.members().some(x=>x.id===m.target && x.role==='crew' && x.ready)) return this.error(ws,'forbidden','Invalid control transfer');
@@ -220,19 +216,16 @@ export class RawStudioRoom extends DurableObject {
       if(typeof m.live==='boolean') this.program.session={live:m.live,startedAt:m.live?(this.program.session.live?this.program.session.startedAt:Date.now()):null};
       this.program.revision++;
     } else if(m.type==='reset') {
-      // ROTATE ROOM: the controller wipes the room back to a fresh state — new media keys (room password +
-      // viewer token, so every old invite / OBS link stops working), program back to defaults, guests, seats,
-      // captions and the control badge cleared — and every connected socket (the controller included) is
-      // closed with a `reset` so clients show "room was reset" rather than silently reconnecting into a
-      // room they no longer hold keys for. Crew re-enter from the join card; the controller's console reloads.
+      // RESET (v4, "the VDO way"): the room name, password and OBS token are PERMANENT — links bookmarked
+      // today work forever. Reset only puts the show back to zero: program (layout, levels, logo, standby,
+      // episode, session clock), waiting guests, transcript and the cached summary. Nobody is disconnected;
+      // everyone just receives the fresh state. The address book (profiles) survives too.
       if(!owns) return this.error(ws,'forbidden','Only the controller can reset the room.');
-      const next=/^[a-z0-9_-]{3,64}$/i.test(String(m.next||''))?String(m.next):'';   // the fresh room name the crew consoles move to (a new DO; this one stays wiped)
-      this.secrets=makeSecrets(); this.program=initialProgram(); this.guests={}; this.seats={};
-      this.captions=[]; this.captionsDirty=false; await this.ctx.storage.put('captions-v1',[]); this.summary=null; await this.ctx.storage.delete('summary-v1');   // the address book (profiles) survives a reset on purpose
-      this.badge={hostId:null,term:this.badge.term+1,expiresAt:0};
+      this.program=initialProgram(); this.guests={};
+      this.captions=[]; this.captionsDirty=false; await this.ctx.storage.put('captions-v1',[]); this.summary=null; await this.ctx.storage.delete('summary-v1');
+      this.badge={hostId:a.id,term:this.badge.term+1,expiresAt:Date.now()+LEASE_MS};   // the one who reset keeps control
       await this.persist();
-      for(const w of this.ctx.getWebSockets()){ const b=w.deserializeAttachment(); if(b?.closed)continue; this.send(w,{type:'reset',by:a.name||'the controller',next}); w.serializeAttachment({...b,closed:true}); try{w.close(4003,'Room reset');}catch{} }
-      return;
+      for(const w of this.ctx.getWebSockets()){ const b=w.deserializeAttachment(); if(b?.closed||b?.pending||b?.role==='viewer')continue; this.send(w,{type:'notice',text:'Room reset by '+(a.name||'the controller')+' — fresh show, same links.'}); }
     } else if(m.type==='profile') {
       // crew keeps the address book: {name,email} — empty email forgets it
       if(a.role!=='crew') return this.error(ws,'forbidden','Only crew can edit profiles.');

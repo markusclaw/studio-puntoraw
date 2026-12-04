@@ -271,7 +271,7 @@
 							<div class="guest-actions">
 								<button type="button" id="toggle-join-sound" class="button button--secondary button--compact" aria-pressed="false">Join sound: Off</button>
 								<button type="button" id="add-samples" class="button button--secondary button--compact">Samples</button>
-								<button type="button" id="add-placeholder" class="icon-button" title="Add guest slot" aria-label="Add guest slot" hidden><i class="las la-plus-square"></i></button><!-- audit 4.8: hidden — it added a local phantom slot the next room snapshot erased; guests join via the invite link -->
+								<!-- v4: "add guest slot" removed for good (audit 4.8 had hidden it; later styling un-hid it). It only made a local phantom slot. Guests arrive via the INVITE link. -->
 							</div>
 						</div>
 						<div class="crew-card crew-card--ai">
@@ -724,7 +724,9 @@
 				'<div class="raw-olink"><span class="raw-olink__k">Invite</span><span class="raw-olink__v" id="invite-link-top" title="Guest invite link — click to copy">—</span><button type="button" class="raw-okey raw-okey--icon" data-click="copy-invite" title="Copy invite link" aria-label="Copy invite link"><i class="las la-copy"></i></button></div>'+
 				'<div class="raw-olink raw-olink--pw"><span class="raw-olink__k">Password</span><span class="raw-olink__v raw-olink__v--pw" id="room-password-top" title="Room password — click to copy">—</span><button type="button" class="raw-okey raw-okey--icon raw-pwreveal" aria-pressed="false" title="Show password" aria-label="Show password"><i class="las la-eye"></i></button><button type="button" class="raw-okey raw-okey--icon" data-click="copy-password" title="Copy room password" aria-label="Copy room password"><i class="las la-key"></i></button></div>'+
 				'<button type="button" class="raw-okey raw-okey--invite" id="copy-invite-all" title="Copy a ready-to-send invite: link, room, password and the 3 steps to get in — paste into WhatsApp or email"><i class="las la-share"></i>Invite</button>'+
-				'<button type="button" class="raw-okey raw-okey--danger raw-arm" id="room-reset" data-arm="idle" title="Guarded: click to ARM, then press and HOLD for 2 s. Disconnects everyone, regenerates the password and the OBS stream link, clears layout, levels, episode and transcript."><span class="raw-arm__fill"></span><i class="las la-redo-alt raw-arm__ico"></i><span class="raw-arm__lbl">Reset room</span></button>';
+				'<span class="raw-roombar__sp2"></span><span class="raw-outgrp__lab" title="Permanent host links: open yours and you are in — seat, name and camera, no gate. First open on a new browser needs the crew code once (the link copied here carries it).">Seats</span>'+
+				'<button type="button" class="raw-okey raw-okey--seat" data-seat="rj">RJ</button><button type="button" class="raw-okey raw-okey--seat" data-seat="greg">Greg</button><button type="button" class="raw-okey raw-okey--seat" data-seat="rafa">Rafa</button>'+
+				'<button type="button" class="raw-okey raw-okey--danger raw-arm" id="room-reset" data-arm="idle" title="Guarded: click to ARM, then press and HOLD for 2 s. Puts the show back to zero (layout, levels, episode, transcript). Nobody is disconnected; links never change."><span class="raw-arm__fill"></span><i class="las la-redo-alt raw-arm__ico"></i><span class="raw-arm__lbl">Reset room</span></button>';
 			ses.after(inv);   // row 3: ROOM — the header stays identity + control; nothing gets crammed
 			// --- reset: controller-only (mirrors the badge), confirm lives in host.js
 			// Guarded switch (no one-click resets): click = ARM (amber, 6 s), then press-and-HOLD 2 s to fire.
@@ -736,7 +738,7 @@
 			// nest it with the other exit action: an icon key beside LEAVE in the right cluster; it only grows a label once armed
 			(function dock(){ const chip=document.getElementById('room-copy'); if(chip) chip.after(rst); else setTimeout(dock,400); })();   // sits right after the room name: the thing it renews
 			const disarm=()=>{ clearTimeout(armT); clearTimeout(holdT); armT=holdT=null; setArm('idle','Reset room'); };
-			rst.addEventListener('click',()=>{ if(rst.dataset.arm!=='idle') return; setArm('armed','Armed · hold'); window.rawToast?.('Armed. Press and hold RESET for 2 s to wipe the room — everyone is disconnected and the password + OBS link change.'); armT=setTimeout(disarm,ARM); });
+			rst.addEventListener('click',()=>{ if(rst.dataset.arm!=='idle') return; setArm('armed','Armed · hold'); window.rawToast?.('Armed. Press and hold RESET for 2 s to put the show back to zero. Links stay the same.'); armT=setTimeout(disarm,ARM); });
 			const down=e=>{ if(rst.dataset.arm!=='armed') return; e.preventDefault(); clearTimeout(armT); setArm('holding','Hold…'); holdT=setTimeout(()=>{ setArm('fired','Resetting'); window.RawHost?.resetRoom(true); setTimeout(disarm,3000); },HOLD); };
 			const up=()=>{ if(rst.dataset.arm==='holding'){ clearTimeout(holdT); holdT=null; setArm('armed','Armed · hold'); armT=setTimeout(disarm,ARM); } };
 			rst.addEventListener('pointerdown',down); rst.addEventListener('pointerup',up); rst.addEventListener('pointerleave',up); rst.addEventListener('pointercancel',up);
@@ -754,6 +756,12 @@
 			window.addEventListener('raw-program-rendered', sync); setInterval(sync, 1500); sync();
 			for(const el of [out,inv]) el.addEventListener('click', e=>{ const b=e.target.closest('[data-click]'); if(b) document.getElementById(b.dataset.click)?.click(); });
 			lcd.addEventListener('click', ()=>document.getElementById('copy-invite')?.click());
+			// SEAT LINKS: copy a permanent host link (carries the crew code this browser knows, so it works first time on a new machine)
+			inv.querySelectorAll('.raw-okey--seat').forEach(function(b){ b.addEventListener('click', async function(){
+				var code=''; try{ code=localStorage.getItem('raw.host.code')||''; }catch(e){}
+				var u=new URL(location.origin+location.pathname); u.searchParams.set('room', new URLSearchParams(location.search).get('room')||''); u.searchParams.set('seat', b.dataset.seat); if(code) u.searchParams.set('code', code);
+				try{ await navigator.clipboard.writeText(u.toString()); window.rawToast?.(b.textContent+"'s seat link copied"+(code?' (carries the crew code — share privately)':' — no crew code on this browser yet; they will be asked once')); }catch(e){ prompt('Seat link:', u.toString()); }
+			}); });
 			// COPY INVITE: one paste with everything a guest needs (link · room · password · how to get in)
 			const all=inv.querySelector('#copy-invite-all');
 			all.addEventListener('click', async ()=>{

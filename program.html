@@ -90,5 +90,5 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0c0b0a;col
 </div>
 <iframe id="logo" hidden title=".RAW overlay" allowtransparency="true" src="about:blank"></iframe>
 <!-- scripts carry the page's ?v= cache-bust through (the console adds one on localhost; prod revalidates via _headers) -->
-<script>(function(){var v=new URLSearchParams(location.search).get('v');var q=v?'?v='+encodeURIComponent(v):'';['seatstate.js','room-client.js','program.js'].forEach(function(f){document.write('<script src="'+f+q+'"><\/script>');});})();</script>
+<script>(function(){var v=new URLSearchParams(location.search).get('v')||String(Date.now());var q='?v='+encodeURIComponent(v);   // v4: ALWAYS bust — OBS's browser ignores revalidation and served a stale program.js on a live night['seatstate.js','room-client.js','program.js'].forEach(function(f){document.write('<script src="'+f+q+'"><\/script>');});})();</script>
 </body></html>

@@ -3324,3 +3324,6 @@ body[data-program-standby="true"] .raw-onair-standby{display:flex}
 .raw-mode--auto::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;vertical-align:1px;background:radial-gradient(circle at 40% 35%,#4a4d52,#26282c);box-shadow:inset 0 1px 1px rgba(0,0,0,.8)}
 .raw-mode--auto[aria-pressed="true"]{background:linear-gradient(180deg,#1b4b2e,#11301d)!important;border-color:#0a2a16!important;color:#9ef0b8!important}
 .raw-mode--auto[aria-pressed="true"]::before{background:radial-gradient(circle at 40% 35%,#9ef0b8,#3f9a5f);box-shadow:0 0 6px rgba(79,198,122,.8);animation:raw-tr-blink 1.2s steps(1,end) infinite}
+/* v4: permanent seat links in the ROOM bar */
+.raw-roombar__sp2{flex:0 0 4px;height:24px;margin-left:4px;border-left:1px solid rgba(255,255,255,.12);box-shadow:-1px 0 0 #000}
+.raw-okey--seat{padding:0 9px;font-size:9px;letter-spacing:.12em}

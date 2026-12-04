@@ -138,13 +138,8 @@ function joinAs(name, code, email) {
 function resetRoom(held) {
  if(!amHost()) return window.rawToast?.('Only the controller can reset the room.');
  const live=window.RawHost?.snapshot()?.program?.session?.live;
- if((!held || live) && !confirm((live?'The session is LIVE.\n\n':'')+'Reset this room?\n\n• The room gets a NEW name — hosts move over automatically, guests need a new invite\n• Everyone is disconnected (hosts re-enter from the join card, guests need a new invite)\n• The room password and the OBS stream link are regenerated — update the Browser Source in OBS\n• Layout, levels, logo/standby, episode info and the transcript go back to defaults\n\nThis cannot be undone.')) return;
- window.__rawResetBy=true;   // our own reset: reload straight back in instead of showing the join card
- // fresh room name every time, VDO-style: <base>-<4 chars> (a previous suffix is replaced, not stacked)
- const base=String(getRoom()||'raw').replace(/-[23456789abcdefghjkmnpqrstuvwxyz]{4}$/,''), A='23456789abcdefghjkmnpqrstuvwxyz';
- const next=base+'-'+Array.from(crypto.getRandomValues(new Uint8Array(4)),b=>A[b%A.length]).join('');
- window.rawHostCam?.stop(false);
- sendSocket({type:'reset',next});
+ if((!held || live) && !confirm((live?'The session is LIVE.\n\n':'')+'Reset the show?\n\n• Layout, levels, logo/standby, episode info, session clock and the transcript go back to zero\n• Waiting guests are cleared\n• Nobody is disconnected; room name, password and OBS link stay the same\n\nThis cannot be undone.')) return;
+ sendSocket({type:'reset'});
 }
 function leave() {
  if(window.RawHost?.snapshot()?.program?.session?.live && !confirm('Leave the studio while the session is LIVE? Your seat and host control are released immediately.'))return;   // audit 4.4: guard a show-breaker
@@ -184,10 +179,8 @@ function connectSocket() {
     window.dispatchEvent(new CustomEvent('raw-room-state',{detail:e.detail})); render();
   });
   client.addEventListener('offline',()=>{runtime.connected=false;render();});   // audit 1.2: keep the camera publisher alive across a control-channel blip; it is torn down only on fatal/replaced or an explicit Leave
-  client.addEventListener('fatal',e=>{
-    if(client.failCode==='reset'){   // room rotated: every crew console follows to the fresh room (identity is kept, so it re-enters by itself); guests get the toast
-      const nx=client.resetNext; if(nx){ const u=new URL(location.href); u.searchParams.set('room',nx); location.replace(u.toString()); return; }
-      if(window.__rawResetBy){ location.reload(); return; } }runtime.connected=false;runtime.name=null;window.rawHostCam?.stop(false);render();window.__rawAutoEntering=false;try{window.rawToast?window.rawToast(e.detail):console.warn('[raw] session ended:',e.detail);}catch(_){}});   // audit 4.6: alert() froze every timer mid-show — use the non-blocking toast
+  client.addEventListener('notice',e=>{window.rawToast?.(e.detail);});
+  client.addEventListener('fatal',e=>{runtime.connected=false;runtime.name=null;window.rawHostCam?.stop(false);render();window.__rawAutoEntering=false;try{window.rawToast?window.rawToast(e.detail):console.warn('[raw] session ended:',e.detail);}catch(_){}});   // audit 4.6: alert() froze every timer mid-show — use the non-blocking toast
   client.addEventListener('error',e=>{window.dispatchEvent(new CustomEvent('raw-room-error',{detail:e.detail}));});
   client.addEventListener('summary',e=>{window.dispatchEvent(new CustomEvent('raw-room-summary',{detail:e.detail}));});
   client.addEventListener('emailed',e=>{window.dispatchEvent(new CustomEvent('raw-room-emailed',{detail:e.detail}));});
@@ -392,6 +385,7 @@ function buildUI() {
 	document.body.appendChild(overlay);
 	overlay.querySelector("form").addEventListener("submit", e => {
 		e.preventDefault();
+		try{ const c=overlay.querySelector(".rj-code").value.trim(); if(c) localStorage.setItem('raw.host.code', c); }catch(e){}
 		joinAs(overlay.querySelector(".rj-name").value, overlay.querySelector(".rj-code").value, overlay.querySelector(".rj-email").value);
 	});
 
@@ -403,6 +397,7 @@ function buildUI() {
 		emailInput: overlay.querySelector(".rj-email")
 	};
 	try { const e=localStorage.getItem("raw.host.email"); if (e && runtime.el.emailInput) runtime.el.emailInput.value=e; } catch (e) {}
+	try { const SEATNAME={rj:'RJ',greg:'Greg',rafa:'Rafa'}; if (window.__rawSeatHint && runtime.el.nameInput) { runtime.el.nameInput.value=SEATNAME[window.__rawSeatHint]; sessionStorage.setItem('raw.host.seat', window.__rawSeatHint); } } catch (e) {}
 }
 
 function render() {
@@ -561,6 +556,24 @@ function init() {
 	// instead of chooser → greenroom → retype code. __rawAutoEntering keeps the chooser from
 	// flashing during the rejoin; the camera resumes via the persisted raw.host.autopub flag
 	// that hostcam.js reads on load. Guests (no saved seat) still use the chooser.
+	// v4: PERMANENT SEAT LINKS — studio.puntoraw.org/?seat=rj[&code=XXXX]. The seat picks the name; the
+	// crew code comes from the link the first time and is remembered on this browser (localStorage), so
+	// the plain ?seat=rj bookmark works forever after. Camera comes up by itself. No gate, no card.
+	try {
+		const u=new URL(location.href), seatQ=(u.searchParams.get('seat')||'').toLowerCase();
+		const SEATNAME={rj:'RJ',greg:'Greg',rafa:'Rafa'};
+		if (SEATNAME[seatQ]) {
+			const codeQ=u.searchParams.get('code')||''; if (codeQ) localStorage.setItem('raw.host.code', codeQ);
+			const code=codeQ||localStorage.getItem('raw.host.code')||'';
+			const email=localStorage.getItem('raw.host.email')||'';
+			if (code) {
+				sessionStorage.setItem('raw.host.seat', seatQ);
+				saveIdentity(SEATNAME[seatQ], code, email);
+				sessionStorage.setItem('raw.host.autopub','1');
+			} else { window.__rawSeatHint=seatQ; }   // no code known yet: the card opens with the name filled in; the code typed there is remembered
+			if (codeQ) { u.searchParams.delete('code'); history.replaceState(null,'',u.toString()); }   // never leave the code sitting in the address bar
+		}
+	} catch(e) {}
 	let __savedSeat=''; try{ __savedSeat=sessionStorage.getItem("raw.host.seat")||""; }catch(e){}
 	const __savedId=loadIdentity();
 	if (runtime.mode === "server" && __savedId && __savedId.name && __savedSeat) {
