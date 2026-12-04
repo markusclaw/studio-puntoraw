@@ -300,7 +300,7 @@ function startCamera(member){
   // guest uploads video once to VDO's relay instead of once per receiver; audio stays P2P.
   // N4: meshcastbitrate caps the RELAY leg (videobitrate is a viewer-side request and does not).
   // N5: novideo — the guest's device (often a phone) must not decode every host's video.
-  const q=new URLSearchParams({room:ROOM,webcam:'',push:member.streamID,label:NAME,cleanoutput:'',autostart:'',quality:'1',maxframerate:'30',videobitrate:'2500',meshcast:'video',meshcastbitrate:'2500',novideo:''});
+  const q=new URLSearchParams({room:ROOM,webcam:'',push:member.streamID,label:NAME,cleanoutput:'',autostart:'',quality:'0',width:'1920',height:'1080',maxframerate:'30',videobitrate:'2500',meshcast:'video',meshcastbitrate:'2500',novideo:''});
   // 3.1: the room key is issued by the worker on join (client.roomPassword); the invite link no longer
   // carries it. A URL password is kept only as a fallback for old links.
   const key=(client&&client.roomPassword)||PASS; if(key)q.set('password',key);

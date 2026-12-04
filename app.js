@@ -824,6 +824,7 @@ function renderSources() {
 		card.dataset.self = isSelfCard ? "true" : "false";   // UX #5: your own seat sits first, labelled YOU
 		card.draggable = !source.disconnected;
 		card.dataset.sourceId = source.streamID;
+		card.dataset.slot = String(source.slot || "");   // v4: host chair (1 RJ · 2 Greg · 3 Rafa) for the seat-link key
 		card.dataset.onStage = onStage ? "true" : "false";
 		card.dataset.disconnected = source.disconnected ? "true" : "false";
 		if (!source.disconnected) {

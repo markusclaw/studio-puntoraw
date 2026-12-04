@@ -45,7 +45,7 @@
     // the lowest latency. Adds a small relay hop of latency; falls back to P2P if the relay drops.
     // Viewer-side framerate caps were ruled out: VDO does not allow a viewer to request a lower fps
     // (&fps/&maxframerate are publisher-only), so the relay is the correct lever, not a tile param.
-    const q=new URLSearchParams({room:st.room,webcam:'',push:me.streamID,label:me.name,cleanoutput:'',autostart:'',nosettings:'',quality:'1',maxframerate:'30',videobitrate:'2500',meshcast:'video',meshcastbitrate:'2500',novideo:''});   // N4: meshcastbitrate caps the relay leg; videobitrate alone only governs the P2P fallback
+    const q=new URLSearchParams({room:st.room,webcam:'',push:me.streamID,label:me.name,cleanoutput:'',autostart:'',nosettings:'',quality:'0',width:'1920',height:'1080',maxframerate:'30',videobitrate:'2500',meshcast:'video',meshcastbitrate:'2500',novideo:''});   // N4: meshcastbitrate caps the relay leg; videobitrate alone only governs the P2P fallback
     if(st.password)q.set('password',st.password);
     for(const [key,param] of [['cam','videodevice'],['mic','audiodevice']]){const v=sessionStorage.getItem('raw.host.'+key);if(v&&v!=='Default')q.set(param,v);}
     { const cam=sessionStorage.getItem('raw.host.cam')||''; if(/obs/i.test(cam)) setTimeout(()=>window.rawToast?.('⚠ Your seat is publishing the OBS Virtual Camera — the studio will show whatever OBS outputs. Devices → pick your real camera.'),1500); }   // v4: the hall-of-mirrors trap, found 2026-12-03

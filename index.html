@@ -972,7 +972,7 @@
         qb.appendChild(b6);
       }
       // v4: SEAT LINK on host cards — the permanent "straight in" link for that chair (carries the crew code this browser knows)
-      var seatM=/^seat_(rj|greg|rafa)$/.exec(sid);
+      var seatName={1:'rj',2:'greg',3:'rafa'}[card.dataset.slot]; var seatM=seatName?[null,seatName]:null;   // live hosts publish as raw_<id>; the chair is the slot
       if(seatM){
         var b7=iconBtn('raw-qbtn--seat','la-link','Copy '+seatM[1].toUpperCase()+"'s seat link (opens straight into this chair)");
         b7.addEventListener('click',async function(){ var code=''; try{ code=localStorage.getItem('raw.host.code')||''; }catch(e){} var u=new URL(location.origin+location.pathname); u.searchParams.set('room', new URLSearchParams(location.search).get('room')||''); u.searchParams.set('seat', seatM[1]); if(code) u.searchParams.set('code', code); try{ await navigator.clipboard.writeText(u.toString()); window.rawToast?.(seatM[1].toUpperCase()+"'s seat link copied"+(code?' (carries the crew code — share privately)':'')); }catch(e){ prompt('Seat link:', u.toString()); } });
