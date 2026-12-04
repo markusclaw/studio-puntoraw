@@ -224,12 +224,20 @@ async function populateDevices(){
   try{ devs = await navigator.mediaDevices.enumerateDevices(); }catch(e){}
   fillSelect(els.camSel, devs.filter(d=>d.kind==="videoinput"));
   fillSelect(els.micSel, devs.filter(d=>d.kind==="audioinput"));
+  warnVirtualCam(); els.camSel.addEventListener('change', warnVirtualCam);
 }
 function fillSelect(sel, list){
   sel.innerHTML="";
   if(!list.length){ const o=document.createElement("option"); o.value=""; o.textContent="Default"; sel.appendChild(o); return; }
   list.forEach((d,i)=>{ const o=document.createElement("option"); o.value=d.deviceId; o.textContent=d.label||("Device "+(i+1)); sel.appendChild(o); });
+  // v4: virtual cameras (OBS, Camo, Snap, Zoom…) sort first on macOS and used to become the default. Real camera first.
+  const virt=/obs|virtual|camo|snap|zoom|teams|ndi|loopback/i; const real=[...sel.options].find(o=>!virt.test(o.textContent));
+  if(real && virt.test(sel.options[sel.selectedIndex]?.textContent||'')) sel.value=real.value;
 }
+function warnVirtualCam(){ const t=els.camSel.selectedOptions[0]?.textContent||''; const hint=id('pfHint'); if(!hint) return;
+  if(/obs/i.test(t)) hint.textContent='⚠ OBS Virtual Camera selected — OBS already receives the studio; feeding it back makes a hall of mirrors. Pick your real camera unless you mean this.';
+  else if(/virtual|camo|snap|zoom|teams|ndi|loopback/i.test(t)) hint.textContent='Note: a virtual camera is selected ('+t+').';
+  else if(/Virtual Camera|virtual camera|hall of mirrors|Note: a virtual/.test(hint.textContent)) hint.textContent=''; }
 function syncSelectionFromStream(){
   try{
     const vt=previewStream.getVideoTracks()[0], at=previewStream.getAudioTracks()[0];

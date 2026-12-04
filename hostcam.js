@@ -48,6 +48,7 @@
     const q=new URLSearchParams({room:st.room,webcam:'',push:me.streamID,label:me.name,cleanoutput:'',autostart:'',nosettings:'',quality:'1',maxframerate:'30',videobitrate:'2500',meshcast:'video',meshcastbitrate:'2500',novideo:''});   // N4: meshcastbitrate caps the relay leg; videobitrate alone only governs the P2P fallback
     if(st.password)q.set('password',st.password);
     for(const [key,param] of [['cam','videodevice'],['mic','audiodevice']]){const v=sessionStorage.getItem('raw.host.'+key);if(v&&v!=='Default')q.set(param,v);}
+    { const cam=sessionStorage.getItem('raw.host.cam')||''; if(/obs/i.test(cam)) setTimeout(()=>window.rawToast?.('⚠ Your seat is publishing the OBS Virtual Camera — the studio will show whatever OBS outputs. Devices → pick your real camera.'),1500); }   // v4: the hall-of-mirrors trap, found 2026-12-03
     frame=document.createElement('iframe');frame.className='raw-hostcam-pub';frame.title='My camera and host conversation';frame.allow='camera; microphone; autoplay';frame.src='https://vdo.ninja/?'+q;document.body.appendChild(frame);sync();
   }
   let btn,micBtn,camBtn;
@@ -63,6 +64,7 @@
   // Only claim "connected" once VDO reports the publisher is actually up.
   window.addEventListener('message',e=>{
     if(e.origin!=='https://vdo.ninja'||!frame||e.source!==frame.contentWindow)return;
+    { const txt=JSON.stringify(e.data||'').toLowerCase(); if(txt.includes('already in use')||txt.includes('stream id is already')){ window.rawToast?.('⚠ Your seat is already live from ANOTHER tab or window (same stream ID). Close the other one — two publishers make the program and thumbnails show different things.'); } }   // v4
     // N6 (reverted 2026-12-02 after a live test sat on "Connecting…" with 1/3 CAMS up): the publisher
     // iframe does not reliably emit video-created/started, so the join events stay the signal.
     if(['joined-room','video-created','view-connection','loaded','started'].includes(e.data?.action)){ if(state==='connecting'){state='live';micMuted=false;camOff=false;if(monMuted)post({mute:true});if(monLevel!==100)post({volume:monLevel});emitState();} }   // fable §1: re-apply the operator's monitor-mute preference to the fresh iframe
