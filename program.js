@@ -63,7 +63,8 @@
    // keeps full bitrate and audio.
    if(monitor){q.set('videobitrate','500');q.set('noaudio','');}
    const f=document.createElement('iframe');f.title=tile.name.textContent;f.allow='autoplay';f.src='https://vdo.ninja/?'+q;
-   tile.frame=f;f.addEventListener('load',()=>{volume(tile);if(tile.frame===f)tile.el.classList.add('has-frame');});   // once loaded, VDO owns the tile (its own camera-off poster etc.): hide the snow/chip underneathtile.el.insertBefore(f,tile.name);
+   tile.frame=f;f.addEventListener('load',()=>{volume(tile);if(tile.frame===f)tile.el.classList.add('has-frame');});   // once loaded, VDO owns the tile (its own camera-off poster etc.): hide the snow/chip underneath
+   tile.el.insertBefore(f,tile.name);
  }
  function memberPresent(streamID){
    return !!snapshot?.members.find(m=>m.streamID===streamID&&(m.role==='crew'&&m.ready||m.role==='guest'&&m.admitted));
