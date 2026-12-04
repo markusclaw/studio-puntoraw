@@ -84,6 +84,26 @@
    window.addEventListener('raw-room-state',e=>{snapshot=e.detail;render();});
    window.addEventListener('raw-hostcam-state',()=>{if(snapshot)render();});   // UX #2: my own feed state changed → redraw my strip. Direct listener: NEVER re-dispatch raw-room-state (hostcam auto-starts on it → infinite loop, found 2026-12-03)
    setInterval(render,1000);render();
+   // Meters tick on their own clock (~12 fps) with a ballistic fall, independent of the 1 s state
+   // render — before this the VU only moved once a second ("laggy", found live 2026-12-03). Only the
+   // fill heights are touched here; everything else stays on render().
+   const shown=new Map();
+   function meterTick(){
+     if(snapshot){
+       const members=snapshot.members||[];
+       for(const strip of desk.querySelectorAll('.raw-strip[data-slot]')){
+         const slot=strip.dataset.slot, master=slot==='master';
+         let target=0;
+         if(master) target=programLevel();
+         else { const m=members.find(x=>String(x.slot)===slot&&(x.role==='crew'||x.admitted)); const src=m&&window.studioApp?.state.sources.get(m.streamID); const mx=snapshot.program.mix[slot]; target=(src&&!src.disconnected&&!(mx&&mx.muted))?Math.min(100,src.loudness||0):0; }
+         const prev=shown.get(slot)||0, next=target>prev?target:Math.max(target,prev-6);   // instant attack, ~0.5 s fall from full
+         shown.set(slot,next);
+         const fill=strip.querySelector('.raw-vu__fill'); if(fill) fill.style.height=next+'%';
+       }
+     }
+     setTimeout(meterTick,80);
+   }
+   meterTick();
  }
  document.readyState==='loading'?document.addEventListener('DOMContentLoaded',ready):ready();
 })();
