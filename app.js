@@ -24,7 +24,7 @@ const STORAGE_PREFIX = "studio.session.";
 const JOIN_SOUND_STORAGE_KEY = "studio.joinSound";
 const TEMPLATE_VERSION = 1;
 const APP_STATE_VERSION = 4;
-const THUMBNAIL_REFRESH_MS = 5000;
+const THUMBNAIL_REFRESH_MS = 1000;   // v4: was 5000 — read as a slideshow. 1 fps keeps the strip feeling live without extra video connections.
 const DISCONNECTED_SOURCE_RETENTION_MS = 30000;
 const SAMPLE_SOURCES = [
 	{ label: "Sample Host", color: "#2457d6", loudness: 42 },

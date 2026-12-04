@@ -724,8 +724,7 @@
 				'<div class="raw-olink"><span class="raw-olink__k">Invite</span><span class="raw-olink__v" id="invite-link-top" title="Guest invite link — click to copy">—</span><button type="button" class="raw-okey raw-okey--icon" data-click="copy-invite" title="Copy invite link" aria-label="Copy invite link"><i class="las la-copy"></i></button></div>'+
 				'<div class="raw-olink raw-olink--pw"><span class="raw-olink__k">Password</span><span class="raw-olink__v raw-olink__v--pw" id="room-password-top" title="Room password — click to copy">—</span><button type="button" class="raw-okey raw-okey--icon raw-pwreveal" aria-pressed="false" title="Show password" aria-label="Show password"><i class="las la-eye"></i></button><button type="button" class="raw-okey raw-okey--icon" data-click="copy-password" title="Copy room password" aria-label="Copy room password"><i class="las la-key"></i></button></div>'+
 				'<button type="button" class="raw-okey raw-okey--invite" id="copy-invite-all" title="Copy a ready-to-send invite: link, room, password and the 3 steps to get in — paste into WhatsApp or email"><i class="las la-share"></i>Invite</button>'+
-				'<span class="raw-roombar__sp2"></span><span class="raw-outgrp__lab" title="Permanent host links: open yours and you are in — seat, name and camera, no gate. First open on a new browser needs the crew code once (the link copied here carries it).">Seats</span>'+
-				'<button type="button" class="raw-okey raw-okey--seat" data-seat="rj">RJ</button><button type="button" class="raw-okey raw-okey--seat" data-seat="greg">Greg</button><button type="button" class="raw-okey raw-okey--seat" data-seat="rafa">Rafa</button>'+
+
 				'<button type="button" class="raw-okey raw-okey--danger raw-arm" id="room-reset" data-arm="idle" title="Guarded: click to ARM, then press and HOLD for 2 s. Puts the show back to zero (layout, levels, episode, transcript). Nobody is disconnected; links never change."><span class="raw-arm__fill"></span><i class="las la-redo-alt raw-arm__ico"></i><span class="raw-arm__lbl">Reset room</span></button>';
 			ses.after(inv);   // row 3: ROOM — the header stays identity + control; nothing gets crammed
 			// --- reset: controller-only (mirrors the badge), confirm lives in host.js
@@ -756,12 +755,6 @@
 			window.addEventListener('raw-program-rendered', sync); setInterval(sync, 1500); sync();
 			for(const el of [out,inv]) el.addEventListener('click', e=>{ const b=e.target.closest('[data-click]'); if(b) document.getElementById(b.dataset.click)?.click(); });
 			lcd.addEventListener('click', ()=>document.getElementById('copy-invite')?.click());
-			// SEAT LINKS: copy a permanent host link (carries the crew code this browser knows, so it works first time on a new machine)
-			inv.querySelectorAll('.raw-okey--seat').forEach(function(b){ b.addEventListener('click', async function(){
-				var code=''; try{ code=localStorage.getItem('raw.host.code')||''; }catch(e){}
-				var u=new URL(location.origin+location.pathname); u.searchParams.set('room', new URLSearchParams(location.search).get('room')||''); u.searchParams.set('seat', b.dataset.seat); if(code) u.searchParams.set('code', code);
-				try{ await navigator.clipboard.writeText(u.toString()); window.rawToast?.(b.textContent+"'s seat link copied"+(code?' (carries the crew code — share privately)':' — no crew code on this browser yet; they will be asked once')); }catch(e){ prompt('Seat link:', u.toString()); }
-			}); });
 			// COPY INVITE: one paste with everything a guest needs (link · room · password · how to get in)
 			const all=inv.querySelector('#copy-invite-all');
 			all.addEventListener('click', async ()=>{
@@ -971,6 +964,20 @@
       var solo=realBtn(card,['Solo']);if(solo){var b3=iconBtn('raw-qbtn--solo','la-star','Solo');b3.addEventListener('click',proxy(solo));qb.appendChild(b3);}
       var stg=realBtn(card,['Add to Scene','Remove from Scene']);if(stg){var on=stg.textContent.trim()==='Remove from Scene';var b4=iconBtn('raw-qbtn--stage',on?'la-user-minus':'la-user-plus',on?'Remove from scene':'Add to scene');b4.dataset.on=on?'true':'false';if(stg.disabled)b4.disabled=true;b4.addEventListener('click',proxy(stg));qb.appendChild(b4);}
       var act=realBtn(card,['Activate Guest']);if(act){var b5=iconBtn('raw-qbtn--act','la-user-check','Activate guest');b5.addEventListener('click',proxy(act));qb.appendChild(b5);}
+      // v4: OPEN this feed alone (new window, VDO solo view — like OPEN for the program but just this person)
+      var sid=card.dataset.sourceId||'';
+      if(sid && !/^placeholder/.test(sid)){
+        var b6=iconBtn('raw-qbtn--open','la-external-link-alt','Open this feed in its own window');
+        b6.addEventListener('click',function(){ var a=window.studioApp, st=a&&a.state; if(!st) return; var u=new URL('https://vdo.ninja/'); u.searchParams.set('view',sid); u.searchParams.set('room',st.room); if(st.password) u.searchParams.set('password',st.password); u.searchParams.set('cleanoutput',''); u.searchParams.set('autostart',''); window.open(u.toString(),'raw-feed-'+sid,'width=960,height=540,menubar=no,toolbar=no,location=no'); });
+        qb.appendChild(b6);
+      }
+      // v4: SEAT LINK on host cards — the permanent "straight in" link for that chair (carries the crew code this browser knows)
+      var seatM=/^seat_(rj|greg|rafa)$/.exec(sid);
+      if(seatM){
+        var b7=iconBtn('raw-qbtn--seat','la-link','Copy '+seatM[1].toUpperCase()+"'s seat link (opens straight into this chair)");
+        b7.addEventListener('click',async function(){ var code=''; try{ code=localStorage.getItem('raw.host.code')||''; }catch(e){} var u=new URL(location.origin+location.pathname); u.searchParams.set('room', new URLSearchParams(location.search).get('room')||''); u.searchParams.set('seat', seatM[1]); if(code) u.searchParams.set('code', code); try{ await navigator.clipboard.writeText(u.toString()); window.rawToast?.(seatM[1].toUpperCase()+"'s seat link copied"+(code?' (carries the crew code — share privately)':'')); }catch(e){ prompt('Seat link:', u.toString()); } });
+        qb.appendChild(b7);
+      }
       var more=iconBtn('raw-qbtn--more','la-ellipsis-h','More controls');more.addEventListener('click',function(e){e.stopPropagation();card.dataset.actions=card.dataset.actions==='open'?'':'open';});qb.appendChild(more);
       if(actionsEl)card.insertBefore(qb,actionsEl);else card.appendChild(qb);
     }

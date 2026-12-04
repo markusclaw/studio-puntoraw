@@ -3327,3 +3327,6 @@ body[data-program-standby="true"] .raw-onair-standby{display:flex}
 /* v4: permanent seat links in the ROOM bar */
 .raw-roombar__sp2{flex:0 0 4px;height:24px;margin-left:4px;border-left:1px solid rgba(255,255,255,.12);box-shadow:-1px 0 0 #000}
 .raw-okey--seat{padding:0 9px;font-size:9px;letter-spacing:.12em}
+/* v4: per-card OPEN FEED / SEAT LINK keys */
+.raw-qbtn--open i{color:#9ef0b8}
+.raw-qbtn--seat i{color:#C6763B}
