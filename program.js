@@ -6,6 +6,7 @@
  // without it we join but receive no streamIDs and no key, so only the branded standby screen renders.
  const client=new RawRoomClient(room,{id:crypto.randomUUID(),token:crypto.randomUUID(),viewer:true,vtoken:p.get('vtoken')||''});
  const container=document.getElementById('program'),standby=document.getElementById('standby'),message=document.getElementById('standby-message');
+ { const sb=document.getElementById('standby-sub'); if(sb) sb.textContent='Connecting to studio'; }   // self-diagnosing hold: markup says STANDING BY until this script runs; this says the script is alive but no state has arrived yet (2026-12-05: program.html's loader was dead for days and the hold looked identical)
  const tiles=new Map();let snapshot=null,offline=true,solo=null,interrupted=false,fatalMsg='',offlineTimer=null;
  // Watchdog thresholds. A viewer that never produces a first frame, or whose decoded-frame
  // counter stalls, is silently reconnected by rebuilding its iframe — VDO keeps the same
