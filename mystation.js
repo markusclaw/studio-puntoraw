@@ -35,10 +35,23 @@
   const who=st.querySelector('.raw-ms__who'), stateEl=st.querySelector('.raw-ms__state');
   function sync(){
     const hc=window.RawHostCam||{}, s=hc.state||'off', m=me();
-    who.textContent=m?(m.name+' · Slot '+m.slot+(window.rawCanControl?.()?' · CONTROL':'')):'No seat';
+    who.textContent=m?(m.name+' · Slot '+m.slot):'No seat'; who.dataset.control=window.rawCanControl?.()?'true':'false';
     stateEl.dataset.state=s; stateEl.textContent=s==='live'?'LIVE':s==='connecting'?'CONNECTING':'OFF';
     st.dataset.state=s; st.dataset.camoff=hc.camOff?'true':'false'; st.dataset.mic=hc.micMuted?'muted':'on';
   }
-  window.addEventListener('raw-hostcam-state',sync); window.addEventListener('raw-room-state',()=>{sync();adopt();}); sync();
+  // Self preview: a tiny VDO *view* of your own stream (video only, no audio, 250 kbps), mounted while you
+  // publish. Not the publisher iframe: that one also receives the other hosts/guests and paints their video in.
+  const prev=st.querySelector('.raw-ms__preview'); let selfFrame=null, selfSid=null;
+  function selfView(){
+    const hc=window.rawHostCam, api=window.rawLive, sid=hc&&hc.isPublishing()&&hc.streamID(), room=api&&api.room(), pw=api&&api.password();
+    if(sid&&room&&pw){
+      if(selfFrame&&selfSid===sid) return;
+      if(selfFrame) selfFrame.remove();
+      const q=new URLSearchParams({room,view:sid,solo:'1',cleanoutput:'',autostart:'',cover:'1',noaudio:'',mutespeaker:'',nocontrolbar:'',hideheader:'',videobitrate:'250',scale:'35',password:pw});
+      selfFrame=document.createElement('iframe'); selfFrame.className='raw-ms__self'; selfFrame.allow='autoplay'; selfFrame.title='Your camera'; selfFrame.src='https://vdo.ninja/?'+q;
+      prev.appendChild(selfFrame); selfSid=sid;
+    } else if(selfFrame){ selfFrame.remove(); selfFrame=null; selfSid=null; }
+  }
+  window.addEventListener('raw-hostcam-state',()=>{sync();selfView();}); window.addEventListener('raw-room-state',()=>{sync();adopt();selfView();}); window.addEventListener('raw-room-secrets',selfView); sync(); selfView();
  });
 })();

@@ -3397,3 +3397,12 @@ body[data-program-standby="true"] .raw-onair-standby{display:flex}
 .raw-ms__card .source-card__preview .source-card__state{top:50%;transform:translateY(-50%);left:auto;right:8px}
 .raw-ms__card .raw-qbtn--mic,.raw-ms__card .raw-qbtn--cam{display:none!important}
 .raw-ms__card:empty{display:none}
+/* My Station self-view (own VDO view iframe) + CONTROL chip in the header */
+.raw-ms__self{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;pointer-events:none;background:#000}
+.raw-ms__who[data-control="true"]::after{content:"CONTROL";margin-left:8px;font-size:8px;font-weight:700;letter-spacing:.14em;padding:1px 5px;border-radius:3px;color:#1a0f06;background:linear-gradient(180deg,#d4854a,#b5682f)}
+/* Desk strips stay one fixed width; a long name ellipsizes instead of widening its strip (2026-12-07) */
+.raw-strip{flex:0 0 92px!important;width:92px;min-width:92px;max-width:92px;box-sizing:border-box}
+.raw-strip--master{flex-basis:108px!important;width:108px;min-width:108px;max-width:108px}
+.raw-strip__name{min-width:0;width:100%;box-sizing:border-box}
+.raw-strip__name .raw-strip__label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.raw-strip__name .raw-led{flex:0 0 auto}

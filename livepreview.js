@@ -42,6 +42,6 @@
  }
  new MutationObserver(()=>tick()).observe(LIST,{childList:true,subtree:true});
  window.addEventListener('resize',tick); host.addEventListener('scroll',tick,{passive:true});
- setInterval(tick,300);
+ (function raf(){ tick(); requestAnimationFrame(raf); })();   // 2026-12-07: per-frame tracking — the 300 ms poll let the overlay drift off its card while the panel scrolled/reflowed
  window.rawLivePreview={tick,frames};
 })();
