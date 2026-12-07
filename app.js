@@ -1092,11 +1092,14 @@ function stageOverlayLayout(layout) {
 	const isMode = layout.every((b, i) => Math.abs(b.x - R[i].x) < 1 && Math.abs(b.y - R[i].y) < 1 && Math.abs(b.w - R[i].w) < 1 && Math.abs(b.h - R[i].h) < 1);
 	if (!isMode) return layout;
 	const snap = (window.RawHost && window.RawHost.snapshot && window.RawHost.snapshot()) || null;
-	if (!snap?.program?.session?.live) return layout;   // off air: show the preset as picked (same rule as program.js)
-	const members = snap.members || [];
-	const present = slot => members.some(m => m.slot === slot + 1 && (m.role === "crew" && m.ready || m.role === "guest" && m.admitted));
+	// 2026-12-07: mirrors program.js effectiveLayout — the preset is filled by whoever is live, on or off
+	// air: hosts first (box order, then the other host seats), then admitted guests by slot.
+	const members = (snap && snap.members) || [];
+	const presentSet = new Set(members.filter(m => m.slot && (m.role === "crew" && m.ready || m.role === "guest" && m.admitted)).map(m => m.slot - 1));
+	const present = slot => presentSet.has(slot);
 	const seen = new Set(layout.map(b => b.slot));
-	const cands = layout.filter(b => present(b.slot)).concat([0, 1, 2].filter(s => !seen.has(s) && present(s)).map(s => ({ id: "auto:" + s, slot: s, cover: true })));
+	const hosts = [0, 1, 2].filter(s => !seen.has(s) && present(s)), guests = [...presentSet].filter(s => s > 2).sort((a, b) => a - b);
+	const cands = layout.filter(b => present(b.slot)).concat(hosts.concat(guests).map(s => ({ id: "auto:" + s, slot: s, cover: true })));
 	if (!cands.length) return layout;
 	const chosen = cands.slice(0, layout.length), R2 = edge(chosen.length);
 	return chosen.map((b, i) => ({ ...b, x: R2[i].x, y: R2[i].y, w: R2[i].w, h: R2[i].h, z: i + 1 }));
