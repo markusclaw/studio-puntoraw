@@ -21,6 +21,7 @@
 <meta name="twitter:image" content="https://studio.puntoraw.org/og.png" />
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
 
+<link rel="stylesheet" href="lineawesome/css/line-awesome.min.css">
 <style>
 /* ============================================================
    .RAW SESSIONS — Greenroom (desk register, 2026-12-03)
@@ -169,6 +170,33 @@ body.hasfull{overflow:hidden}
 .roster .r .th{width:56px;height:42px;border-radius:2px;overflow:hidden;background:#000;flex:0 0 auto;border:1px solid #050506;position:relative;display:none}
 .roster .r[data-on="true"] .th{display:block}
 .roster .r .th iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
+/* ---- quiet register (2026-12-07 design pass) ---- */
+.cam .chip{position:absolute;left:10px;top:10px;z-index:4;display:none;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:2px;
+  font-size:9px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:#cfcac1;background:rgba(0,0,0,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.cam.ready .chip{display:flex}
+.cam .chip .d{width:6px;height:6px;border-radius:50%;background:#6b6e74}
+.cam .chip[data-on="true"]{color:#fff;background:rgba(224,72,59,.78)}
+.cam .chip[data-on="true"] .d{background:#fff;box-shadow:0 0 6px rgba(255,255,255,.9);animation:pulse 1.2s steps(1,end) infinite}
+.cam .onair{display:none!important}
+.cam .vu{top:auto;bottom:0;left:0;right:0;height:3px;border:0;border-radius:0;background:rgba(0,0,0,.35)}
+.cam .expand{display:none!important}
+.keys{display:flex;justify-content:center;gap:10px}
+.ikey{width:42px;height:42px;border-radius:50%;border:1px solid #0b0b0c;cursor:pointer;color:#d6d3cc;font-size:18px;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(180deg,#26282c,#1b1d20);box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 1px 1px rgba(0,0,0,.6)}
+.ikey:disabled{opacity:.35;cursor:default}
+.ikey[data-active="off"]{color:#fff;background:linear-gradient(180deg,#e0483b,#b3352a);border-color:#5e1a13}
+.ikey.quiet{color:#8a8780}
+.ikey.quiet:hover{color:#ff8f84}
+/* full view = a monitor */
+.cam.full .hud .logo{left:auto;right:14px;top:auto;bottom:max(16px,env(safe-area-inset-bottom));width:92px;height:30px;opacity:.9}
+.cam.full .hud .htally{right:14px;top:max(14px,env(safe-area-inset-top));height:22px;padding:0 8px;font-size:9px;letter-spacing:.2em;background:rgba(0,0,0,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border-radius:2px}
+.cam.full .hud .htally .led{width:6px;height:6px}
+.cam.full .chip{left:14px;top:max(14px,env(safe-area-inset-top))}
+.cam.full .vu{bottom:0;height:3px}
+.cam.full .hud .hclose{display:none}
+.cam.full .hud .hkeys{left:50%;right:auto;transform:translateX(-50%);bottom:max(18px,env(safe-area-inset-bottom));display:flex;gap:14px}
+.cam.full .hud .hkeys .ikey{width:48px;height:48px;background:rgba(20,21,24,.55);border-color:rgba(255,255,255,.12);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:none}
+.cam.full .hud .hkeys .ikey[data-active="off"]{background:rgba(224,72,59,.85)}
 .foot{font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--soft);text-align:center}
 .hidden{display:none!important}
 </style>
@@ -188,15 +216,16 @@ body.hasfull{overflow:hidden}
     <span class="tag">Preview · mirrored</span>
     <div class="onair" id="onair" data-on="false"><span class="d"></span><span id="onairT">Backstage</span></div>
     <div class="vu" id="vu"><span id="vuBar"></span></div>
+    <div class="chip" id="chip" data-on="false"><span class="d"></span><span id="chipT">Backstage</span></div>
     <button class="expand" id="expandKey" type="button" title="Full size" aria-label="Full size">⤢</button>
     <div class="hud">
       <iframe class="logo" id="hudLogo" src="about:blank" tabindex="-1" aria-label=".RAW" scrolling="no"></iframe>
       <div class="htally" id="hudTally" data-live="false"><span class="led"></span><span id="hudTallyT">Off air</span></div>
       <button class="hclose" id="hudClose" type="button" aria-label="Exit full size">✕</button>
       <div class="hkeys">
-        <button class="key" id="hudMic" type="button" data-active="on">🎙 Mute mic</button>
-        <button class="key" id="hudCam" type="button" data-active="on">🚫 Camera off</button>
-        <button class="key leave" id="hudExit" type="button">Exit</button>
+        <button class="ikey" id="hudMic" type="button" data-active="on" aria-label="Mute mic"><i class="las la-microphone"></i></button>
+        <button class="ikey" id="hudCam" type="button" data-active="on" aria-label="Camera off"><i class="las la-video"></i></button>
+        <button class="ikey quiet" id="hudExit" type="button" aria-label="Exit full size"><i class="las la-compress"></i></button>
       </div>
     </div>
   </div>
@@ -225,10 +254,11 @@ body.hasfull{overflow:hidden}
       <span class="pip" id="pip"></span>
       <div class="txt"><div class="t" id="statusT">Connecting&hellip;</div><div class="s" id="statusS">Reaching the studio</div></div>
     </div>
-    <div class="ctl hidden" id="ctl" style="margin-top:12px">
-      <button class="key" id="micKey" type="button" data-active="on" disabled>🎙 Mute mic</button>
-      <button class="key" id="camKey" type="button" data-active="on" disabled>🚫 Camera off</button>
-      <button class="key leave" id="leaveKey" type="button" title="Leave the studio">⎋ Leave</button>
+    <div class="keys hidden" id="ctl" style="margin-top:12px">
+      <button class="ikey" id="micKey" type="button" data-active="on" disabled aria-label="Mute mic" title="Mute mic"><i class="las la-microphone"></i></button>
+      <button class="ikey" id="camKey" type="button" data-active="on" disabled aria-label="Camera off" title="Camera off"><i class="las la-video"></i></button>
+      <button class="ikey quiet" id="fullKey" type="button" aria-label="Full size" title="Full size"><i class="las la-expand"></i></button>
+      <button class="ikey quiet" id="leaveKey" type="button" aria-label="Leave the studio" title="Leave the studio"><i class="las la-sign-out-alt"></i></button>
     </div>
     <div class="roster hidden" id="roster" style="margin-top:12px"></div>
   </div>
@@ -405,7 +435,7 @@ const micKey=id('micKey'),camKey=id('camKey');
 micKey.addEventListener('click',()=>{micMuted=!micMuted;post({mic:!micMuted});syncKeys();});
 camKey.addEventListener('click',()=>{camOff=!camOff;post({camera:!camOff});syncKeys();});
 id('leaveKey').addEventListener('click',()=>{ if(!confirm('Leave the studio? Your camera and mic stop and the host sees you drop off.'))return; stopPublisher(); try{client?.close(true);}catch(_){}
-  els.statusT.textContent='You left the studio';els.statusS.textContent='Reload this page to come back in.';els.pip.className='pip off';id('ctl').classList.add('hidden');id('roster').classList.add('hidden');id('onair').classList.remove('show');});
+  els.status.classList.remove('hidden');els.statusT.textContent='You left the studio';els.statusS.textContent='Reload this page to come back in.';els.pip.className='pip off';id('ctl').classList.add('hidden');id('roster').classList.add('hidden');id('onair').classList.remove('show');});
 function fmt(ms){ms=Math.max(0,ms);const t=Math.floor(ms/1000);return [Math.floor(t/3600),Math.floor(t%3600/60),t%60].map(n=>String(n).padStart(2,'0')).join(':');}
 function tickClk(){ id('tallyClk').textContent=sesLive&&sesStart?fmt(Date.now()+skew-sesStart):'00:00:00'; }
 // Same rule as program.js effectiveLayout: a Duo/Triple preset is filled by who is live (hosts first, then
@@ -430,7 +460,9 @@ function situation(snap,me){
   const admitted=!!(me&&me.admitted);
   id('ctl').classList.toggle('hidden',!admitted); micKey.disabled=camKey.disabled=!admitted;
   const banner=id('onair'); banner.classList.toggle('show',admitted);
-  const on=onProgram(snap,me); banner.dataset.on=String(on); id('onairT').textContent=on?(sesLive?'You are on the program · live':'You are on the program'):'Backstage · not on the program';
+  const on=onProgram(snap,me); banner.dataset.on=String(on); id('onairT').textContent=on?'On program':'Backstage';
+  const chip=id('chip'); chip.dataset.on=String(on); id('chipT').textContent=on?(sesLive?'On program · live':'On program'):'Backstage';
+  els.status.classList.toggle('hidden',admitted);   // admitted: the chip on the video is the status; the card is for the pre-admission states
   // who's here
   const ro=id('roster'); ro.classList.toggle('hidden',!admitted); if(!admitted)return;
   const ctlId=snap.badge&&snap.badge.hostId, SEATS={1:'RJ',2:'Greg',3:'Rafa'};
@@ -439,7 +471,7 @@ function situation(snap,me){
   for(const slot of [1,2,3]){ const m=crew.find(x=>x.slot===slot); const live=!!(m&&m.ready);
     h+='<div class="r" data-on="'+live+'" data-sid="'+esc((live&&m.streamID)||'')+'"><div class="th"></div><span class="led"></span><span class="nm">'+esc((m&&m.name)||SEATS[slot])+'</span>'+(m&&ctlId&&m.id===ctlId?'<span class="tag2 ctl2">Control</span>':'')+'<span class="tag2">'+(live?'Host · live':'Host · away')+'</span></div>'; }
   for(const g of guests){ const isMe=g.id===session.id;
-    h+='<div class="r" data-on="true" data-sid="'+(isMe?'':esc(g.streamID||''))+'"><div class="th"></div><span class="led"></span><span class="nm">'+esc(g.name)+'</span>'+(isMe?'<span class="tag2 me">You</span>':'')+'<span class="tag2">Guest</span></div>'; }
+    h+='<div class="r" data-on="true" data-sid="'+(isMe?'':esc(g.streamID||''))+'">'+(isMe?'':'<div class="th"></div>')+'<span class="led"></span><span class="nm">'+esc(g.name)+'</span>'+(isMe?'<span class="tag2 me">You</span>':'')+'<span class="tag2">Guest</span></div>'; }
   if(ro.dataset.sig===h) return;   // unchanged roster: leave it (and its live thumbnails) alone — re-appending an iframe reloads it
   ro.dataset.sig=h;
   ro.innerHTML=h;
@@ -457,11 +489,11 @@ window.addEventListener('message',e=>{
 });
 // full-size: ours, not the OS's — keeps logo, tally, banner, meter and keys
 const hudMic=id('hudMic'),hudCam=id('hudCam');
-function syncKeys(){ for(const [k,m] of [[micKey,0],[hudMic,0]]) { k.textContent=micMuted?'🔊 Unmute mic':'🎙 Mute mic'; k.dataset.active=micMuted?'off':'on'; } for(const k of [camKey,hudCam]){ k.textContent=camOff?'📷 Camera on':'🚫 Camera off'; k.dataset.active=camOff?'off':'on'; } }
+function syncKeys(){ for(const k of [micKey,hudMic]){ k.innerHTML='<i class="las '+(micMuted?'la-microphone-slash':'la-microphone')+'"></i>'; k.dataset.active=micMuted?'off':'on'; k.title=k.ariaLabel=micMuted?'Unmute mic':'Mute mic'; } for(const k of [camKey,hudCam]){ k.innerHTML='<i class="las '+(camOff?'la-video-slash':'la-video')+'"></i>'; k.dataset.active=camOff?'off':'on'; k.title=k.ariaLabel=camOff?'Camera on':'Camera off'; } }
 hudMic.addEventListener('click',()=>{micMuted=!micMuted;post({mic:!micMuted});syncKeys();});
 hudCam.addEventListener('click',()=>{camOff=!camOff;post({camera:!camOff});syncKeys();});
 function setFull(on){ els.cam.classList.toggle('full',on); document.body.classList.toggle('hasfull',on); if(on){ const l=id('hudLogo'); if(l.src==='about:blank'||/about:blank$/.test(l.src)) l.src='rawoverlay.html?pos=tl&margin=0&w=110&showtag=0&interval=30&opacity=1'; } }
-id('expandKey').addEventListener('click',()=>setFull(true));
+id('expandKey').addEventListener('click',()=>setFull(true)); id('fullKey').addEventListener('click',()=>setFull(true));
 id('hudClose').addEventListener('click',()=>setFull(false)); id('hudExit').addEventListener('click',()=>setFull(false));
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') setFull(false); });
 // live thumbnails for the others in the room (tiny VDO views, no audio)
@@ -505,7 +537,7 @@ function enter(){
   // stuck disabled. Reset it and say so. Once joined, keep the camera alive across a blip (audit 1.2).
   client.addEventListener('offline',()=>{
     if(!everJoined){ els.enterBtn.disabled=false; confirmed=false; els.preflight.classList.remove('hidden'); id('pfHint').textContent='Room service unreachable — check your connection and try again.'; return; }   // N1: only a never-joined client goes back to preflight; an admitted guest rides out the blip (auto-reconnect, camera stays up)
-    els.statusT.textContent='Reconnecting…';els.statusS.textContent='Camera stays live; reconnecting to the room…';
+    els.status.classList.remove('hidden');els.statusT.textContent='Reconnecting…';els.statusS.textContent='Camera stays live; reconnecting to the room…';
   });
   client.addEventListener('fatal',e=>{stopPublisher();confirmed=false;everJoined=false;els.enterBtn.disabled=false;els.preflight.classList.remove('hidden');els.stage.classList.add('hidden');
     // Seat takeover: when this seat is active on another device, don't dead-end — offer to take it
