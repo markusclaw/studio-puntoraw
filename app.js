@@ -1101,7 +1101,8 @@ function stageOverlayLayout(layout) {
 	const hosts = [0, 1, 2].filter(s => !seen.has(s) && present(s)), guests = [...presentSet].filter(s => s > 2).sort((a, b) => a - b);
 	const cands = layout.filter(b => present(b.slot)).concat(hosts.concat(guests).map(s => ({ id: "auto:" + s, slot: s, cover: true })));
 	if (!cands.length) return layout;
-	const chosen = cands.slice(0, layout.length), R2 = edge(chosen.length);
+	const chosen = cands.slice(0, layout.length); for (const b of layout) { if (chosen.length >= layout.length) break; if (!chosen.some(c => c.slot === b.slot)) chosen.push(b); }   // keep the preset's seat count; empty seats pad the end
+	const R2 = edge(chosen.length);
 	return chosen.map((b, i) => ({ ...b, x: R2[i].x, y: R2[i].y, w: R2[i].w, h: R2[i].h, z: i + 1 }));
 }
 

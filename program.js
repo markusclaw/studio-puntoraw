@@ -139,7 +139,10 @@
    const hosts=[0,1,2].filter(s=>!seen.has(s)&&present.has(s)), guests=[...present].filter(s=>s>2).sort((a,b)=>a-b);
    const cands=layout.filter(b=>present.has(b.slot)).concat(hosts.concat(guests).map(s=>({id:'auto:'+s,slot:s,cover:true})));
    if(!cands.length)return layout;
-   const chosen=cands.slice(0,n),R=edgeRects(chosen.length);
+   // The preset keeps its seat COUNT: live people fill the seats first; any seat left over shows the
+   // preset's own empty host seat (static + NO CONNECTION) so Duo/Triple always look like Duo/Triple.
+   const chosen=cands.slice(0,n); for(const b of layout){ if(chosen.length>=n)break; if(!chosen.some(c=>c.slot===b.slot))chosen.push(b); }
+   const R=edgeRects(chosen.length);
    return chosen.map((b,i)=>({...b,x:R[i].x,y:R[i].y,w:R[i].w,h:R[i].h,z:i+1}));
  }
  function render(){
