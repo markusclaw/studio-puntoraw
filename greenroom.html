@@ -138,6 +138,37 @@ body{background:var(--bg);color:var(--text);font-family:var(--mono);-webkit-font
 .roster .r .tag2{font-size:8px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
 .roster .r .tag2.ctl2{color:var(--accent);border:1px solid rgba(198,118,59,.4);padding:2px 6px;border-radius:2px}
 .roster .r .tag2.me{color:var(--lcd)}
+/* ---- clean self-view + our own full-size mode + thumbnails + meter (2026-12-07) ---- */
+.cam .pub{position:fixed!important;left:-10000px!important;top:0!important;width:2px!important;height:2px!important;opacity:0}   /* publisher parked off-screen: it is the audio channel, not the picture */
+.cam .selfview{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;pointer-events:none}
+.cam .expand{position:absolute;right:10px;top:10px;z-index:4;width:34px;height:34px;border-radius:3px;border:1px solid #0b0b0c;cursor:pointer;color:#d6d3cc;font-size:16px;
+  background:rgba(20,21,24,.75);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);display:none;align-items:center;justify-content:center}
+.cam.ready .expand{display:flex}
+.cam .vu{position:absolute;left:10px;right:54px;top:14px;z-index:3;height:6px;border-radius:2px;background:rgba(0,0,0,.55);border:1px solid rgba(0,0,0,.8);overflow:hidden;display:none}
+.cam.ready .vu{display:block}
+.cam .vu span{display:block;height:100%;width:0;background:linear-gradient(90deg,#4fc67a 0 70%,#f0c04a 70% 88%,#ff5a49 88%);transition:width 60ms linear}
+.cam .tag{top:auto;bottom:52px;display:none}
+.cam .hud{display:none}
+/* full-size: fixed, fills the phone, keeps the studio elements */
+.cam.full{position:fixed;inset:0;z-index:999;aspect-ratio:auto!important;border-radius:0;border:0}
+.cam.full .hud{display:block}
+.cam.full .hud .logo{position:absolute;left:14px;top:max(14px,env(safe-area-inset-top));z-index:4;width:110px;height:34px;border:0;background:transparent;pointer-events:none}
+.cam.full .hud .htally{position:absolute;right:14px;top:max(16px,env(safe-area-inset-top));z-index:4;display:flex;align-items:center;gap:7px;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:#cfcac1;
+  background:rgba(0,0,0,.55);padding:5px 9px;border-radius:3px}
+.cam.full .hud .htally .led{width:8px;height:8px;border-radius:50%;background:#4a4d52}
+.cam.full .hud .htally[data-live="true"]{color:#ff8f84}.cam.full .hud .htally[data-live="true"] .led{background:#ff5a49;box-shadow:0 0 8px rgba(255,90,73,.9);animation:pulse 1.2s steps(1,end) infinite}
+.cam.full .hud .hkeys{position:absolute;left:14px;right:14px;bottom:max(14px,env(safe-area-inset-bottom));z-index:4;display:grid;grid-template-columns:1fr 1fr auto;gap:8px}
+.cam.full .hud .hkeys .key{background:rgba(30,32,36,.85)}
+.cam.full .vu{top:auto;bottom:118px;left:14px;right:14px;height:8px}
+.cam.full .onair{bottom:68px;background:none!important}
+.cam.full .expand{top:max(14px,env(safe-area-inset-top));right:14px;display:none}
+.cam.full .hud .hclose{position:absolute;right:14px;top:calc(max(16px,env(safe-area-inset-top)) + 36px);z-index:5;width:34px;height:34px;border-radius:3px;border:1px solid #0b0b0c;color:#fff;font-size:18px;cursor:pointer;background:rgba(20,21,24,.75);display:flex;align-items:center;justify-content:center}
+body.hasfull{overflow:hidden}
+/* roster thumbnails */
+.roster .r{height:auto;min-height:34px;padding:4px 12px 4px 4px}
+.roster .r .th{width:56px;height:42px;border-radius:2px;overflow:hidden;background:#000;flex:0 0 auto;border:1px solid #050506;position:relative;display:none}
+.roster .r[data-on="true"] .th{display:block}
+.roster .r .th iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
 .foot{font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--soft);text-align:center}
 .hidden{display:none!important}
 </style>
@@ -156,6 +187,18 @@ body{background:var(--bg);color:var(--text);font-family:var(--mono);-webkit-font
     <div class="placeholder" id="camPh">Starting camera…</div>
     <span class="tag">Preview · mirrored</span>
     <div class="onair" id="onair" data-on="false"><span class="d"></span><span id="onairT">Backstage</span></div>
+    <div class="vu" id="vu"><span id="vuBar"></span></div>
+    <button class="expand" id="expandKey" type="button" title="Full size" aria-label="Full size">⤢</button>
+    <div class="hud">
+      <iframe class="logo" id="hudLogo" src="about:blank" tabindex="-1" aria-label=".RAW" scrolling="no"></iframe>
+      <div class="htally" id="hudTally" data-live="false"><span class="led"></span><span id="hudTallyT">Off air</span></div>
+      <button class="hclose" id="hudClose" type="button" aria-label="Exit full size">✕</button>
+      <div class="hkeys">
+        <button class="key" id="hudMic" type="button" data-active="on">🎙 Mute mic</button>
+        <button class="key" id="hudCam" type="button" data-active="on">🚫 Camera off</button>
+        <button class="key leave" id="hudExit" type="button">Exit</button>
+      </div>
+    </div>
   </div>
 
   <!-- Stage 1: preflight -->
@@ -331,7 +374,8 @@ els.micSel.addEventListener("change", switchDevices);
 
 /* Only admitted guests publish; host claims carry across the greenroom handoff. */
 let client=null, publisher=null, confirmed=false, everJoined=false;   // N1: "ever joined" is what the offline branch must test — client.joined is already false by the time 'offline' fires
-function stopPublisher(){if(publisher){publisher.remove();publisher=null;}}
+let selfview=null;
+function stopPublisher(){if(publisher){publisher.remove();publisher=null;}if(selfview){selfview.remove();selfview=null;}els.cam.classList.remove('ready','full');document.body.classList.remove('hasfull');id('vuBar').style.width='0';for(const f of thumbs.values())f.remove();thumbs.clear();}
 function startCamera(member){
   if(publisher)return;
   if(previewStream){previewStream.getTracks().forEach(t=>t.stop());previewStream=null;}stopMeter();
@@ -345,15 +389,21 @@ function startCamera(member){
   const key=(client&&client.roomPassword)||PASS; if(key)q.set('password',key);
   const cam=els.camSel.selectedOptions[0]?.textContent,mic=els.micSel.selectedOptions[0]?.textContent;
   if(cam&&cam!=='Default')q.set('videodevice',cam);if(mic&&mic!=='Default')q.set('audiodevice',mic);
-  publisher=document.createElement('iframe');publisher.allow='camera; microphone; autoplay; fullscreen';publisher.title='Your camera and conversation';publisher.src=VDO_BASE+'/?'+q;
+  publisher=document.createElement('iframe');publisher.className='pub';publisher.allow='camera; microphone; autoplay';publisher.title='Your camera and conversation';publisher.src=VDO_BASE+'/?'+q;
   els.cam.appendChild(publisher);els.preview.classList.add('hidden');els.camPh.classList.add('hidden');
+  // the picture: a clean VDO *view* of our own stream (no native video controls leaking through, mirrored,
+  // audio received but not played so the loudness meter can read it)
+  const v=new URLSearchParams({room:ROOM,view:member.streamID,solo:'1',cleanoutput:'',autostart:'',cover:'1',mirror:'1',mutespeaker:'',nocontrolbar:'',hideheader:'',videobitrate:'600',scale:'60'}); if(key)v.set('password',key);
+  selfview=document.createElement('iframe');selfview.className='selfview';selfview.allow='autoplay';selfview.title='Your camera';selfview.src=VDO_BASE+'/?'+v;
+  selfview.addEventListener('load',()=>{ setTimeout(()=>{ try{selfview.contentWindow.postMessage({getLoudness:true},VDO_BASE);}catch(_){} },1500); });
+  els.cam.appendChild(selfview); els.cam.classList.add('ready');
 }
 /* ---- Guest situational awareness (2026-12-07): on air?, who's here, own mic/cam, leave ---- */
 let micMuted=false,camOff=false,skew=0,sesLive=false,sesStart=null,clkT=null;
 function post(m){try{publisher&&publisher.contentWindow&&publisher.contentWindow.postMessage(m,VDO_BASE);}catch(_){}}
 const micKey=id('micKey'),camKey=id('camKey');
-micKey.addEventListener('click',()=>{micMuted=!micMuted;post({mic:!micMuted});micKey.textContent=micMuted?'🔊 Unmute mic':'🎙 Mute mic';micKey.dataset.active=micMuted?'off':'on';});
-camKey.addEventListener('click',()=>{camOff=!camOff;post({camera:!camOff});camKey.textContent=camOff?'📷 Camera on':'🚫 Camera off';camKey.dataset.active=camOff?'off':'on';});
+micKey.addEventListener('click',()=>{micMuted=!micMuted;post({mic:!micMuted});syncKeys();});
+camKey.addEventListener('click',()=>{camOff=!camOff;post({camera:!camOff});syncKeys();});
 id('leaveKey').addEventListener('click',()=>{ if(!confirm('Leave the studio? Your camera and mic stop and the host sees you drop off.'))return; stopPublisher(); try{client?.close(true);}catch(_){}
   els.statusT.textContent='You left the studio';els.statusS.textContent='Reload this page to come back in.';els.pip.className='pip off';id('ctl').classList.add('hidden');id('roster').classList.add('hidden');id('onair').classList.remove('show');});
 function fmt(ms){ms=Math.max(0,ms);const t=Math.floor(ms/1000);return [Math.floor(t/3600),Math.floor(t%3600/60),t%60].map(n=>String(n).padStart(2,'0')).join(':');}
@@ -374,7 +424,7 @@ function onProgram(snap,me){
 function situation(snap,me){
   if(typeof snap.serverTime==='number') skew=snap.serverTime-Date.now();
   const ses=snap.program.session||{}; sesLive=!!ses.live; sesStart=ses.startedAt||null;
-  const tally=id('tally'); tally.dataset.live=String(sesLive); id('tallyLbl').textContent=sesLive?'On air':'Off air'; tickClk(); clearInterval(clkT); if(sesLive) clkT=setInterval(tickClk,1000);
+  const tally=id('tally'); tally.dataset.live=String(sesLive); id('tallyLbl').textContent=sesLive?'On air':'Off air'; id('hudTally').dataset.live=String(sesLive); id('hudTallyT').textContent=sesLive?'On air':'Off air'; tickClk(); clearInterval(clkT); if(sesLive) clkT=setInterval(tickClk,1000);
   const ep=snap.program.episode||{}, title=[ep.season&&('S'+ep.season),ep.number&&('E'+ep.number),ep.title].filter(Boolean).join(' · ');
   els.who.innerHTML=title?'<b>'+esc(title)+'</b>':'Room <b>'+esc(ROOM)+'</b>';
   const admitted=!!(me&&me.admitted);
@@ -387,11 +437,38 @@ function situation(snap,me){
   const crew=snap.members.filter(m=>m.role==='crew'), guests=snap.members.filter(m=>m.role==='guest'&&m.admitted), waiting=snap.members.filter(m=>m.role==='guest'&&!m.admitted&&!m.denied).length;
   let h='<div class="h"><span>In the room</span><span>'+(crew.filter(m=>m.ready).length+guests.length)+' live'+(waiting?' · '+waiting+' waiting':'')+'</span></div>';
   for(const slot of [1,2,3]){ const m=crew.find(x=>x.slot===slot); const live=!!(m&&m.ready);
-    h+='<div class="r" data-on="'+live+'"><span class="led"></span><span class="nm">'+esc((m&&m.name)||SEATS[slot])+'</span>'+(m&&ctlId&&m.id===ctlId?'<span class="tag2 ctl2">Control</span>':'')+'<span class="tag2">'+(live?'Host · live':'Host · away')+'</span></div>'; }
+    h+='<div class="r" data-on="'+live+'" data-sid="'+esc((live&&m.streamID)||'')+'"><div class="th"></div><span class="led"></span><span class="nm">'+esc((m&&m.name)||SEATS[slot])+'</span>'+(m&&ctlId&&m.id===ctlId?'<span class="tag2 ctl2">Control</span>':'')+'<span class="tag2">'+(live?'Host · live':'Host · away')+'</span></div>'; }
   for(const g of guests){ const isMe=g.id===session.id;
-    h+='<div class="r" data-on="true"><span class="led"></span><span class="nm">'+esc(g.name)+'</span>'+(isMe?'<span class="tag2 me">You</span>':'')+'<span class="tag2">Guest</span></div>'; }
+    h+='<div class="r" data-on="true" data-sid="'+(isMe?'':esc(g.streamID||''))+'"><div class="th"></div><span class="led"></span><span class="nm">'+esc(g.name)+'</span>'+(isMe?'<span class="tag2 me">You</span>':'')+'<span class="tag2">Guest</span></div>'; }
+  if(ro.dataset.sig===h) return;   // unchanged roster: leave it (and its live thumbnails) alone — re-appending an iframe reloads it
+  ro.dataset.sig=h;
   ro.innerHTML=h;
+  const want=new Set();
+  ro.querySelectorAll('.r[data-sid]').forEach(r=>{ const sid=r.dataset.sid; if(!sid) return; const f=thumbFor(sid); if(!f) return; want.add(sid); r.querySelector('.th').appendChild(f); });
+  for(const [sid,f] of thumbs) if(!want.has(sid)){ f.remove(); thumbs.delete(sid); }
+  for(const [sid,f] of thumbs) if(!f.isConnected){ f.remove(); thumbs.delete(sid); }
 }
+// own mic level from the self-view iframe (VDO loudness events, 0–100)
+window.addEventListener('message',e=>{
+  if(e.origin!==VDO_BASE||!selfview||e.source!==selfview.contentWindow)return;
+  const L=e.data&&e.data.loudness; if(L==null)return;
+  let v=typeof L==='number'?L:(typeof L==='object'?Object.values(L).find(x=>typeof x==='number'):null); if(typeof v!=='number')return;
+  id('vuBar').style.width=Math.max(0,Math.min(100,v))+'%';
+});
+// full-size: ours, not the OS's — keeps logo, tally, banner, meter and keys
+const hudMic=id('hudMic'),hudCam=id('hudCam');
+function syncKeys(){ for(const [k,m] of [[micKey,0],[hudMic,0]]) { k.textContent=micMuted?'🔊 Unmute mic':'🎙 Mute mic'; k.dataset.active=micMuted?'off':'on'; } for(const k of [camKey,hudCam]){ k.textContent=camOff?'📷 Camera on':'🚫 Camera off'; k.dataset.active=camOff?'off':'on'; } }
+hudMic.addEventListener('click',()=>{micMuted=!micMuted;post({mic:!micMuted});syncKeys();});
+hudCam.addEventListener('click',()=>{camOff=!camOff;post({camera:!camOff});syncKeys();});
+function setFull(on){ els.cam.classList.toggle('full',on); document.body.classList.toggle('hasfull',on); if(on){ const l=id('hudLogo'); if(l.src==='about:blank'||/about:blank$/.test(l.src)) l.src='rawoverlay.html?pos=tl&margin=0&w=110&showtag=0&interval=30&opacity=1'; } }
+id('expandKey').addEventListener('click',()=>setFull(true));
+id('hudClose').addEventListener('click',()=>setFull(false)); id('hudExit').addEventListener('click',()=>setFull(false));
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') setFull(false); });
+// live thumbnails for the others in the room (tiny VDO views, no audio)
+const thumbs=new Map();
+function thumbFor(sid){ let f=thumbs.get(sid); if(f&&f.isConnected) return f; if(f){ thumbs.delete(sid); } const key=(client&&client.roomPassword)||PASS; if(!key) return null;
+  const q=new URLSearchParams({room:ROOM,view:sid,solo:'1',cleanoutput:'',autostart:'',cover:'1',noaudio:'',mutespeaker:'',nocontrolbar:'',hideheader:'',videobitrate:'150',scale:'20'}); q.set('password',key);
+  f=document.createElement('iframe'); f.allow='autoplay'; f.title='live'; f.src=VDO_BASE+'/?'+q; thumbs.set(sid,f); return f; }
 let takeover=false;   // set when the seat is active elsewhere and the host chooses to take it over here
 function enter(){
   if(confirmed)return;
