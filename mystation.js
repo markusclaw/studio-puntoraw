@@ -12,7 +12,7 @@
   if(!panel||!list) return;
   const head=panel.querySelector('.panel-heading--section');
   const st=document.createElement('section'); st.id='raw-mystation'; st.className='raw-ms'; st.dataset.state='off';
-  st.innerHTML='<div class="raw-ms__head"><span class="raw-ms__title">My station</span><span class="raw-ms__who">No seat</span><span class="raw-ms__state" data-state="off">OFF</span></div>'
+  st.innerHTML='<div class="raw-ms__head"><span class="raw-ms__title">My station</span><span class="raw-ms__who">No seat</span><span class="raw-ms__ctrl" hidden>Control</span><span class="raw-ms__state" data-state="off">OFF</span></div>'
     +'<div class="raw-ms__preview" id="raw-mystation-preview"><div class="raw-ms__nocam"><i class="las la-video-slash"></i><span>Camera not joined</span></div><div class="raw-ms__camoff">CAMERA OFF</div></div>'
     +'<div class="raw-ms__card"></div>';
   if(head&&head.parentNode) head.parentNode.insertBefore(st,head.nextSibling); else panel.prepend(st);
@@ -21,6 +21,10 @@
   const mon=document.querySelector('.raw-desk__monitor'); if(mon){ mon.classList.add('raw-ms__monitor'); st.insertBefore(mon, st.querySelector('.raw-ms__card')); }
   // Markus (AI crew) sits below the human roster.
   const ai=panel.querySelector('.crew-card--ai'); if(ai) list.after(ai);
+  // Greenroom tray (host.js's .raw-knock: waiting / in studio / denied) docks at the bottom of the panel
+  // instead of floating over the roster. host.js builds it at init; if it is not there yet, catch it later.
+  function dock(){ const k=document.querySelector('.raw-knock'); if(k&&k.parentElement!==panel){ k.classList.add('raw-ms__knock'); panel.appendChild(k); } }
+  dock(); new MutationObserver(dock).observe(document.body,{childList:true});
   // Your own seat card: app.js rebuilds the roster on every poll; pull your card out each time.
   const slot=st.querySelector('.raw-ms__card');
   function me(){ try{ const rs=window.RawHost?.state(), s=window.RawHost?.snapshot(); return rs&&s?s.members.find(m=>m.id===rs.clientId):null; }catch(e){ return null; } }
@@ -35,7 +39,7 @@
   const who=st.querySelector('.raw-ms__who'), stateEl=st.querySelector('.raw-ms__state');
   function sync(){
     const hc=window.RawHostCam||{}, s=hc.state||'off', m=me();
-    who.textContent=m?(m.name+' · Slot '+m.slot):'No seat'; who.dataset.control=window.rawCanControl?.()?'true':'false';
+    who.textContent=m?(m.name+' · Slot '+m.slot):'No seat'; st.querySelector('.raw-ms__ctrl').hidden=!window.rawCanControl?.();
     stateEl.dataset.state=s; stateEl.textContent=s==='live'?'LIVE':s==='connecting'?'CONNECTING':'OFF';
     st.dataset.state=s; st.dataset.camoff=hc.camOff?'true':'false'; st.dataset.mic=hc.micMuted?'muted':'on';
   }

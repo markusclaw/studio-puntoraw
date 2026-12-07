@@ -130,12 +130,14 @@
  }
  function effectiveLayout(scene){
    const layout=scene?.layout||[]; if(!isModeLayout(layout))return layout;
-   // Off air the preset is shown exactly as picked (empty seats get the snow) so the operator can see
-   // the layout; the presence collapse only kicks in once the session is LIVE, where an empty seat on
-   // air is the real problem.
-   if(!snapshot.program.session?.live)return layout;
+   // 2026-12-07: a Duo/Triple preset is filled by WHO IS LIVE, on or off air — hosts first (operator's box
+   // order, then the other host seats), then admitted guests by slot. Three live hosts take all three
+   // seats; a guest only gets a seat a host leaves empty. If nobody is live the preset shows as picked.
    const n=layout.length, seen=new Set(layout.map(b=>b.slot));
-   const cands=layout.filter(b=>slotPresent(b.slot)).concat([0,1,2].filter(s=>!seen.has(s)&&slotPresent(s)).map(s=>({id:'auto:'+s,slot:s,cover:true})));
+   const present=new Set(snapshot.members.filter(m=>m.slot&&(m.role==='crew'&&m.ready||m.role==='guest'&&m.admitted)).map(m=>m.slot-1));
+   for(const t of tiles.values()) if(t.frame&&t.dropTimer&&t.slot) present.add(t.slot-1);   // inside drop grace = still here
+   const hosts=[0,1,2].filter(s=>!seen.has(s)&&present.has(s)), guests=[...present].filter(s=>s>2).sort((a,b)=>a-b);
+   const cands=layout.filter(b=>present.has(b.slot)).concat(hosts.concat(guests).map(s=>({id:'auto:'+s,slot:s,cover:true})));
    if(!cands.length)return layout;
    const chosen=cands.slice(0,n),R=edgeRects(chosen.length);
    return chosen.map((b,i)=>({...b,x:R[i].x,y:R[i].y,w:R[i].w,h:R[i].h,z:i+1}));
