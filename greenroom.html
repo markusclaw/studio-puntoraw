@@ -107,6 +107,37 @@ body{background:var(--bg);color:var(--text);font-family:var(--mono);-webkit-font
 .status[data-state="admitted"] .t{color:#9ef0b8}
 .status[data-state="offline"]{opacity:.7}
 
+/* ---- guest situational awareness (2026-12-07) ---- */
+.tally{display:flex;align-items:center;gap:7px;font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.tally .led{width:8px;height:8px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#4a4d52,#26282c);box-shadow:inset 0 1px 1px rgba(0,0,0,.8)}
+.tally[data-live="true"]{color:#ff8f84}
+.tally[data-live="true"] .led{background:radial-gradient(circle at 40% 35%,#ffb0a8,#e0483b 60%,#8d2a22);box-shadow:0 0 8px rgba(224,72,59,.9);animation:pulse 1.2s steps(1,end) infinite}
+.tally .clk{color:var(--lcd);text-shadow:0 0 6px rgba(142,240,176,.4);letter-spacing:.06em;padding:3px 7px;border-radius:2px;background:#061009;border:1px solid #040805;box-shadow:inset 0 1px 4px rgba(0,0,0,.9)}
+@media(max-width:560px){.brand .sub{display:none}.who{display:none}}
+@media(orientation:portrait) and (max-width:640px){.cam{aspect-ratio:3/4}}
+.onair{position:absolute;left:0;right:0;bottom:0;z-index:3;display:none;align-items:center;justify-content:center;gap:10px;padding:10px 12px;
+  font-size:11px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:#cfcac1;background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.78))}
+.onair.show{display:flex}
+.onair[data-on="true"]{color:#fff;text-shadow:0 0 8px rgba(224,72,59,.8);background:linear-gradient(180deg,rgba(224,72,59,0),rgba(224,72,59,.55))}
+.onair .d{width:9px;height:9px;border-radius:50%;background:#4a4d52}
+.onair[data-on="true"] .d{background:#ff5a49;box-shadow:0 0 10px rgba(255,90,73,.9);animation:pulse 1.2s steps(1,end) infinite}
+.ctl{display:grid;grid-template-columns:1fr 1fr auto;gap:8px}
+.key{height:40px;border:1px solid #0b0b0c;border-radius:3px;cursor:pointer;font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#d6d3cc;text-shadow:0 1px 0 #000;
+  background:linear-gradient(180deg,#2d3035,#212428);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 1px 1px rgba(0,0,0,.6)}
+.key:disabled{opacity:.4;cursor:default}
+.key[data-active="off"]{color:#1a0806;background:linear-gradient(180deg,#ff6a5c,#c9382b);border-color:#5e1a13;text-shadow:0 1px 0 rgba(255,255,255,.25)}
+.key.leave{padding:0 14px;color:#8a8780}
+.key.leave:hover{color:#ff8f84}
+.roster{display:grid;gap:6px}
+.roster .h{display:flex;justify-content:space-between;font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);padding:0 2px}
+.roster .r{display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;border-radius:3px;background:var(--well);border:1px solid #050506;box-shadow:inset 0 1px 4px rgba(0,0,0,.9);font-size:12px}
+.roster .r .led{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:radial-gradient(circle at 40% 35%,#4a4d52,#26282c);box-shadow:inset 0 1px 1px rgba(0,0,0,.8)}
+.roster .r[data-on="true"] .led{background:radial-gradient(circle at 40% 35%,#9ef0b8,#3f9a5f);box-shadow:0 0 8px rgba(79,198,122,.6)}
+.roster .r[data-on="false"]{color:var(--soft)}
+.roster .r .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roster .r .tag2{font-size:8px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.roster .r .tag2.ctl2{color:var(--accent);border:1px solid rgba(198,118,59,.4);padding:2px 6px;border-radius:2px}
+.roster .r .tag2.me{color:var(--lcd)}
 .foot{font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--soft);text-align:center}
 .hidden{display:none!important}
 </style>
@@ -116,6 +147,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--mono);-webkit-font
   <div class="head">
     <div class="brand"><iframe src="rawoverlay.html?pos=tl&margin=0&w=72&showtag=0&interval=30&opacity=1" tabindex="-1" aria-label=".RAW Sessions" scrolling="no"></iframe><span class="sub">Greenroom</span></div>
     <div class="who" id="who"></div>
+    <div class="tally" id="tally" data-live="false"><span class="led"></span><span id="tallyLbl">Off air</span><span class="clk" id="tallyClk">00:00:00</span></div>
   </div>
 
   <div class="panel">
@@ -123,6 +155,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--mono);-webkit-font
     <video id="preview" autoplay muted playsinline class="hidden"></video>
     <div class="placeholder" id="camPh">Starting camera…</div>
     <span class="tag">Preview · mirrored</span>
+    <div class="onair" id="onair" data-on="false"><span class="d"></span><span id="onairT">Backstage</span></div>
   </div>
 
   <!-- Stage 1: preflight -->
@@ -149,6 +182,12 @@ body{background:var(--bg);color:var(--text);font-family:var(--mono);-webkit-font
       <span class="pip" id="pip"></span>
       <div class="txt"><div class="t" id="statusT">Connecting&hellip;</div><div class="s" id="statusS">Reaching the studio</div></div>
     </div>
+    <div class="ctl hidden" id="ctl" style="margin-top:12px">
+      <button class="key" id="micKey" type="button" data-active="on" disabled>🎙 Mute mic</button>
+      <button class="key" id="camKey" type="button" data-active="on" disabled>🚫 Camera off</button>
+      <button class="key leave" id="leaveKey" type="button" title="Leave the studio">⎋ Leave</button>
+    </div>
+    <div class="roster hidden" id="roster" style="margin-top:12px"></div>
   </div>
 
   </div>
@@ -300,7 +339,7 @@ function startCamera(member){
   // guest uploads video once to VDO's relay instead of once per receiver; audio stays P2P.
   // N4: meshcastbitrate caps the RELAY leg (videobitrate is a viewer-side request and does not).
   // N5: novideo — the guest's device (often a phone) must not decode every host's video.
-  const q=new URLSearchParams({room:ROOM,webcam:'',push:member.streamID,label:NAME,cleanoutput:'',autostart:'',quality:'0',width:'1920',height:'1080',maxframerate:'30',videobitrate:'2500',meshcast:'video',meshcastbitrate:'2500',novideo:''});
+  const q=new URLSearchParams({room:ROOM,webcam:'',push:member.streamID,label:NAME,cleanoutput:'',autostart:'',quality:'0',width:'1920',height:'1080',maxframerate:'30',videobitrate:'2500',meshcast:'video',meshcastbitrate:'2500',novideo:'',cover:'1'});   // cover: the self preview fills the box on a phone
   // 3.1: the room key is issued by the worker on join (client.roomPassword); the invite link no longer
   // carries it. A URL password is kept only as a fallback for old links.
   const key=(client&&client.roomPassword)||PASS; if(key)q.set('password',key);
@@ -308,6 +347,50 @@ function startCamera(member){
   if(cam&&cam!=='Default')q.set('videodevice',cam);if(mic&&mic!=='Default')q.set('audiodevice',mic);
   publisher=document.createElement('iframe');publisher.allow='camera; microphone; autoplay; fullscreen';publisher.title='Your camera and conversation';publisher.src=VDO_BASE+'/?'+q;
   els.cam.appendChild(publisher);els.preview.classList.add('hidden');els.camPh.classList.add('hidden');
+}
+/* ---- Guest situational awareness (2026-12-07): on air?, who's here, own mic/cam, leave ---- */
+let micMuted=false,camOff=false,skew=0,sesLive=false,sesStart=null,clkT=null;
+function post(m){try{publisher&&publisher.contentWindow&&publisher.contentWindow.postMessage(m,VDO_BASE);}catch(_){}}
+const micKey=id('micKey'),camKey=id('camKey');
+micKey.addEventListener('click',()=>{micMuted=!micMuted;post({mic:!micMuted});micKey.textContent=micMuted?'🔊 Unmute mic':'🎙 Mute mic';micKey.dataset.active=micMuted?'off':'on';});
+camKey.addEventListener('click',()=>{camOff=!camOff;post({camera:!camOff});camKey.textContent=camOff?'📷 Camera on':'🚫 Camera off';camKey.dataset.active=camOff?'off':'on';});
+id('leaveKey').addEventListener('click',()=>{ if(!confirm('Leave the studio? Your camera and mic stop and the host sees you drop off.'))return; stopPublisher(); try{client?.close(true);}catch(_){}
+  els.statusT.textContent='You left the studio';els.statusS.textContent='Reload this page to come back in.';els.pip.className='pip off';id('ctl').classList.add('hidden');id('roster').classList.add('hidden');id('onair').classList.remove('show');});
+function fmt(ms){ms=Math.max(0,ms);const t=Math.floor(ms/1000);return [Math.floor(t/3600),Math.floor(t%3600/60),t%60].map(n=>String(n).padStart(2,'0')).join(':');}
+function tickClk(){ id('tallyClk').textContent=sesLive&&sesStart?fmt(Date.now()+skew-sesStart):'00:00:00'; }
+// Same rule as program.js effectiveLayout: a Duo/Triple preset is filled by who is live (hosts first, then
+// guests); a custom layout is taken as laid out.
+function onProgram(snap,me){
+  if(!me||!me.admitted)return false;
+  const p=snap.program,scene=p.scenes.find(x=>x.id===p.activeSceneId),layout=(scene&&scene.layout)||[],mine=me.slot-1;
+  const edge=n=>n<=1?[{x:0,y:0,w:100,h:100}]:n===2?[{x:0,y:0,w:50,h:100},{x:50,y:0,w:50,h:100}]:(t=>[{x:0,y:0,w:t,h:100},{x:t,y:0,w:t,h:100},{x:2*t,y:0,w:t,h:100}])(100/3);
+  const R=edge(layout.length), isMode=layout.length>=2&&layout.length<=3&&layout.every((b,i)=>Math.abs(b.x-R[i].x)<1&&Math.abs(b.y-R[i].y)<1&&Math.abs(b.w-R[i].w)<1&&Math.abs(b.h-R[i].h)<1);
+  if(!isMode) return layout.some(b=>b.slot===mine);
+  const present=new Set(snap.members.filter(m=>m.slot&&(m.role==='crew'&&m.ready||m.role==='guest'&&m.admitted)).map(m=>m.slot-1));
+  const seen=new Set(layout.map(b=>b.slot));
+  const cands=layout.filter(b=>present.has(b.slot)).map(b=>b.slot).concat([0,1,2].filter(x=>!seen.has(x)&&present.has(x)),[...present].filter(x=>x>2).sort((a,b)=>a-b));
+  return cands.slice(0,layout.length).includes(mine);
+}
+function situation(snap,me){
+  if(typeof snap.serverTime==='number') skew=snap.serverTime-Date.now();
+  const ses=snap.program.session||{}; sesLive=!!ses.live; sesStart=ses.startedAt||null;
+  const tally=id('tally'); tally.dataset.live=String(sesLive); id('tallyLbl').textContent=sesLive?'On air':'Off air'; tickClk(); clearInterval(clkT); if(sesLive) clkT=setInterval(tickClk,1000);
+  const ep=snap.program.episode||{}, title=[ep.season&&('S'+ep.season),ep.number&&('E'+ep.number),ep.title].filter(Boolean).join(' · ');
+  els.who.innerHTML=title?'<b>'+esc(title)+'</b>':'Room <b>'+esc(ROOM)+'</b>';
+  const admitted=!!(me&&me.admitted);
+  id('ctl').classList.toggle('hidden',!admitted); micKey.disabled=camKey.disabled=!admitted;
+  const banner=id('onair'); banner.classList.toggle('show',admitted);
+  const on=onProgram(snap,me); banner.dataset.on=String(on); id('onairT').textContent=on?(sesLive?'You are on the program · live':'You are on the program'):'Backstage · not on the program';
+  // who's here
+  const ro=id('roster'); ro.classList.toggle('hidden',!admitted); if(!admitted)return;
+  const ctlId=snap.badge&&snap.badge.hostId, SEATS={1:'RJ',2:'Greg',3:'Rafa'};
+  const crew=snap.members.filter(m=>m.role==='crew'), guests=snap.members.filter(m=>m.role==='guest'&&m.admitted), waiting=snap.members.filter(m=>m.role==='guest'&&!m.admitted&&!m.denied).length;
+  let h='<div class="h"><span>In the room</span><span>'+(crew.filter(m=>m.ready).length+guests.length)+' live'+(waiting?' · '+waiting+' waiting':'')+'</span></div>';
+  for(const slot of [1,2,3]){ const m=crew.find(x=>x.slot===slot); const live=!!(m&&m.ready);
+    h+='<div class="r" data-on="'+live+'"><span class="led"></span><span class="nm">'+esc((m&&m.name)||SEATS[slot])+'</span>'+(m&&ctlId&&m.id===ctlId?'<span class="tag2 ctl2">Control</span>':'')+'<span class="tag2">'+(live?'Host · live':'Host · away')+'</span></div>'; }
+  for(const g of guests){ const isMe=g.id===session.id;
+    h+='<div class="r" data-on="true"><span class="led"></span><span class="nm">'+esc(g.name)+'</span>'+(isMe?'<span class="tag2 me">You</span>':'')+'<span class="tag2">Guest</span></div>'; }
+  ro.innerHTML=h;
 }
 let takeover=false;   // set when the seat is active elsewhere and the host chooses to take it over here
 function enter(){
@@ -336,7 +419,8 @@ function enter(){
   client.addEventListener('state',e=>{
     if(CREW)return;
     const me=e.detail.members.find(m=>m.id===session.id);
-    if(me?.admitted){startCamera(me);els.statusT.textContent="You're in the studio";els.statusS.textContent='You can talk with the hosts. The controller selects when you appear in the program.';els.pip.className='pip live';}
+    situation(e.detail,me);
+    if(me?.admitted){startCamera(me);els.statusT.textContent="You're in the studio";els.statusS.textContent='You can talk with the hosts. The banner on your camera tells you when you are on the program.';els.pip.className='pip live';}
     else if(me?.denied){stopPublisher();els.statusT.textContent='Not admitted';els.statusS.textContent='The host didn’t admit you to this session. Check with them if you think this is a mistake.';els.pip.className='pip wait';}   // audit 4.6: denied is not the same as still-waiting
     else {stopPublisher();els.statusT.textContent='Waiting for admission';els.statusS.textContent='Your camera and microphone are not being sent to the studio.';els.pip.className='pip wait';}
   });
