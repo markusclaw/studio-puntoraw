@@ -3330,3 +3330,25 @@ body[data-program-standby="true"] .raw-onair-standby{display:flex}
 /* v4: per-card OPEN FEED / SEAT LINK keys */
 .raw-qbtn--open i{color:#9ef0b8}
 .raw-qbtn--seat i{color:#C6763B}
+
+/* ============================================================
+   DRAWER DESK (2026-12-07). On compact screens (13" laptops) the
+   control desk used to take ~300px of height UNDER the stage, which
+   shrank the program monitor to a thumbnail. Now it docks to the
+   bottom edge of the program panel and, when expanded, opens UP over
+   the stage. Only the desk's header strip is reserved in the stage's
+   size budget; the stage keeps its full height either way.
+   Same breakpoints as desk.js's "compact" default-collapse test.
+   ============================================================ */
+@media (min-width:901px) and (max-width:1440px), (min-width:901px) and (max-height:860px){
+  /* stage budget: topbar 56 + session bar 44 + toolbar 58 + docked desk header ~60 */
+  .program-panel .stage-aspect{ width:min(100%, calc((100vh - 56px - 44px - 58px - 60px) * 16 / 9))!important; }
+  .program-panel .stage-shell{ padding-bottom:52px; }          /* keeps the stage clear of the docked header */
+  .program-panel .raw-desk{
+    position:absolute; left:12px; right:12px; bottom:8px; z-index:30; margin:0;
+    max-height:calc(100% - 72px); overflow:auto;                /* never taller than the panel; scroll inside if it is */
+    box-shadow:0 -18px 48px rgba(0,0,0,.7), 0 0 0 1px #000;
+  }
+  .program-panel .raw-desk[data-collapsed="true"]{ overflow:hidden; }
+  .program-panel .raw-desk .raw-desk__head{ position:sticky; top:0; z-index:1; }   /* header stays put when the rack scrolls */
+}
