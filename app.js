@@ -648,13 +648,15 @@ function applyLoudness(loudness) {
 	});
 }
 
+window.rawLive = { room: () => state.room, password: () => state.password, sources: () => state.sources };   // v4: read-only handles for livepreview.js
+
 function requestSourceThumbnails() {
 	if (!state.iframeReady || !state.sources.size) {
 		return;
 	}
 	const now = Date.now();
 	for (const source of state.sources.values()) {
-		if (source.disconnected || source.videoMuted || source.queued || now - (source.thumbnailAt || 0) < THUMBNAIL_REFRESH_MS) {
+		if (source.live || source.disconnected || source.videoMuted || source.queued || now - (source.thumbnailAt || 0) < THUMBNAIL_REFRESH_MS) {   // v4: live previews (livepreview.js) replace snapshots once the key is known
 			continue;
 		}
 		framePost({ getVideoFrame: true, streamID: source.streamID });

@@ -49,7 +49,7 @@
     if(st.password)q.set('password',st.password);
     for(const [key,param] of [['cam','videodevice'],['mic','audiodevice']]){const v=sessionStorage.getItem('raw.host.'+key);if(v&&v!=='Default')q.set(param,v);}
     { const cam=sessionStorage.getItem('raw.host.cam')||''; if(/obs/i.test(cam)) setTimeout(()=>window.rawToast?.('⚠ Your seat is publishing the OBS Virtual Camera — the studio will show whatever OBS outputs. Devices → pick your real camera.'),1500); }   // v4: the hall-of-mirrors trap, found 2026-12-03
-    frame=document.createElement('iframe');frame.className='raw-hostcam-pub';frame.title='My camera and host conversation';frame.allow='camera; microphone; autoplay';frame.src='https://vdo.ninja/?'+q;document.body.appendChild(frame);sync();
+    frame=document.createElement('iframe');frame.className='raw-hostcam-pub';frame.title='My camera and host conversation';frame.allow='camera; microphone; autoplay';frame.src='https://vdo.ninja/?'+q;(document.getElementById('raw-mystation-preview')||document.body).appendChild(frame);sync();   // My Station: the publisher iframe IS your live preview (VDO's local camera view) — no second connection
   }
   let btn,micBtn,camBtn;
   // audit 4.5: the label reflects the real publish state, not merely that an iframe exists.
